@@ -520,6 +520,14 @@ class AlarmService : Service(), SensorEventListener {
     private fun onRetriggerTriggered() {
         isSilenced = false
         retriggerCount++
+        CoroutineScope(AppContainer.ioDispatcher).launch {
+            AppContainer.partnerSharingManager.sendEncryptedPartnerAlert(
+                eventType = "DARK_RELAPSE",
+                alarmLabel = activeLabel.ifBlank { activeSubLabel },
+                lux = lastKnownLux,
+                streakDays = 0,
+            )
+        }
         val audioAttrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
         independently("play the ringtone", onFailure = AlarmStartWakeLock::release) {
             startRingtone(activeRingtoneUri, activeVolume, audioAttrs)
@@ -613,8 +621,14 @@ class AlarmService : Service(), SensorEventListener {
                 LuxAlarmStatsWidgetProvider.updateAllWidgets(applicationContext)
                 val summary =
                     StatsCalculator.summarize(AppContainer.repository.getAllStatsSnapshot())
+                val eventType =
+                    when {
+                        method == AlarmStatEvent.METHOD_MANUAL -> "MANUAL_DISMISS"
+                        retriggerCount > 0 -> "WAKE_WITH_RELAPSE"
+                        else -> "WAKE_CONFIRMED"
+                    }
                 AppContainer.partnerSharingManager.sendEncryptedPartnerAlert(
-                    eventType = if (retriggerCount > 0) "WAKE_WITH_RELAPSE" else "WAKE_CONFIRMED",
+                    eventType = eventType,
                     alarmLabel = event.alarmLabel.ifBlank { "Alarm #$activeAlarmId" },
                     lux = lux,
                     streakDays = summary.currentStreakDays,

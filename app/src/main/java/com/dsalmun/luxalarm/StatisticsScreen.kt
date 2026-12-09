@@ -535,28 +535,6 @@ private fun ExportTab(events: List<AlarmStatEvent>, summary: AlarmStatsSummary) 
             Text("Export Excel (.xlsx) with Graph")
         }
 
-        OutlinedButton(
-            onClick = {
-                try {
-                    val emailIntent =
-                        AppContainer.partnerSharingManager.buildEncryptedEmailIntent(context, events)
-                    context.startActivity(
-                        Intent.createChooser(emailIntent, "Send Encrypted Report via Email"),
-                    )
-                } catch (e: Exception) {
-                    Toast.makeText(
-                            context,
-                            "Encrypted email failed: ${e.message}",
-                            Toast.LENGTH_LONG,
-                        )
-                        .show()
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(52.dp),
-        ) {
-            Text("Send Encrypted Report via Email")
-        }
-
         lastExportedPath?.let { path ->
             Text(
                 text = "Saved to: $path",

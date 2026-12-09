@@ -20,10 +20,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import android.util.Log
-import androidx.core.content.FileProvider
 import androidx.core.content.edit
-import com.dsalmun.luxalarm.data.AlarmStatEvent
-import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -35,14 +32,15 @@ data class PartnerSharingConfig(
     val pushEnabled: Boolean = false,
     val relayUrl: String = "",
     val pairingKeyBase64: String = "",
-    val emailEnabled: Boolean = false,
-    val recipientEmail: String = "",
-    val emailPassword: String = "",
+    val alertOnWake: Boolean = true,
+    val alertOnRelapse: Boolean = true,
+    val alertOnManual: Boolean = true,
+    val includeLabel: Boolean = false,
 )
 
 /**
- * Manages Option 1 (E2E-encrypted accountability partner push alerts) and
- * Option 2 (password-encrypted Excel email reports).
+ * Manages Option 1: Serverless end-to-end encrypted accountability partner push alerts
+ * over the internet (using a public zero-knowledge relay like ntfy.sh or any HTTPS webhook).
  */
 class PartnerSharingManager(context: Context) {
     private val prefs: SharedPreferences =
@@ -58,9 +56,10 @@ class PartnerSharingManager(context: Context) {
             pushEnabled = prefs.getBoolean(KEY_PUSH_ENABLED, false),
             relayUrl = prefs.getString(KEY_RELAY_URL, "").orEmpty(),
             pairingKeyBase64 = prefs.getString(KEY_PAIRING_KEY, "").orEmpty(),
-            emailEnabled = prefs.getBoolean(KEY_EMAIL_ENABLED, false),
-            recipientEmail = prefs.getString(KEY_RECIPIENT_EMAIL, "").orEmpty(),
-            emailPassword = prefs.getString(KEY_EMAIL_PASSWORD, "").orEmpty(),
+            alertOnWake = prefs.getBoolean(KEY_ALERT_ON_WAKE, true),
+            alertOnRelapse = prefs.getBoolean(KEY_ALERT_ON_RELAPSE, true),
+            alertOnManual = prefs.getBoolean(KEY_ALERT_ON_MANUAL, true),
+            includeLabel = prefs.getBoolean(KEY_INCLUDE_LABEL, false),
         )
 
     fun updateConfig(updated: PartnerSharingConfig) {
@@ -68,33 +67,76 @@ class PartnerSharingManager(context: Context) {
             putBoolean(KEY_PUSH_ENABLED, updated.pushEnabled)
             putString(KEY_RELAY_URL, updated.relayUrl.trim())
             putString(KEY_PAIRING_KEY, updated.pairingKeyBase64.trim())
-            putBoolean(KEY_EMAIL_ENABLED, updated.emailEnabled)
-            putString(KEY_RECIPIENT_EMAIL, updated.recipientEmail.trim())
-            putString(KEY_EMAIL_PASSWORD, updated.emailPassword)
+            putBoolean(KEY_ALERT_ON_WAKE, updated.alertOnWake)
+            putBoolean(KEY_ALERT_ON_RELAPSE, updated.alertOnRelapse)
+            putBoolean(KEY_ALERT_ON_MANUAL, updated.alertOnManual)
+            putBoolean(KEY_INCLUDE_LABEL, updated.includeLabel)
         }
         _config.value = updated
     }
 
-    fun generateNewPairingKey(): String {
+    /** Generates both a private ntfy.sh channel URL and a 256-bit AES-GCM pairing key. */
+    fun generateServerlessChannel(): PartnerSharingConfig {
+        val topic = EncryptedAlertCrypto.generateSecureTopicId()
         val key = EncryptedAlertCrypto.generatePairingKeyBase64()
-        updateConfig(_config.value.copy(pairingKeyBase64 = key))
-        return key
+        val updated =
+            _config.value.copy(
+                pushEnabled = true,
+                relayUrl = "https://ntfy.sh/$topic",
+                pairingKeyBase64 = key,
+            )
+        updateConfig(updated)
+        return updated
     }
 
     fun revokePartnerSharing() {
         updateConfig(PartnerSharingConfig())
     }
 
-    /** Sends an AES-256-GCM encrypted event payload to the configured HTTPS relay. */
-    fun sendEncryptedPartnerAlert(eventType: String, alarmLabel: String, lux: Float, streakDays: Int) {
+    fun buildSharePairingIntent(): Intent {
         val cfg = _config.value
-        if (!cfg.pushEnabled || cfg.relayUrl.isBlank() || cfg.pairingKeyBase64.isBlank()) return
-        try {
+        val text =
+            "Lux Alarm Partner Pairing\n" +
+                "Relay URL: ${cfg.relayUrl}\n" +
+                "AES-256-GCM Key (Base64): ${cfg.pairingKeyBase64}\n\n" +
+                "Subscribe to the Relay URL in ntfy or your Lux Alarm partner app and decrypt payloads with this key."
+        return Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, "Lux Alarm Partner Pairing")
+            putExtra(Intent.EXTRA_TEXT, text)
+        }
+    }
+
+    /** Sends an AES-256-GCM encrypted event payload to the configured HTTPS relay. */
+    fun sendEncryptedPartnerAlert(
+        eventType: String,
+        alarmLabel: String,
+        lux: Float,
+        streakDays: Int,
+        forceSend: Boolean = false,
+    ): Int? {
+        val cfg = _config.value
+        if (!forceSend) {
+            if (!cfg.pushEnabled) return null
+            val allowed =
+                when (eventType) {
+                    "WAKE_CONFIRMED" -> cfg.alertOnWake
+                    "DARK_RELAPSE", "WAKE_WITH_RELAPSE" -> cfg.alertOnRelapse
+                    "MANUAL_DISMISS" -> cfg.alertOnManual
+                    else -> true
+                }
+            if (!allowed) return null
+        }
+        if (cfg.relayUrl.isBlank() || cfg.pairingKeyBase64.isBlank()) return null
+
+        return try {
             val payloadJson =
                 JSONObject()
                     .apply {
                         put("event", eventType)
-                        put("label", alarmLabel)
+                        if (cfg.includeLabel && alarmLabel.isNotBlank()) {
+                            put("label", alarmLabel)
+                        }
                         put("lux", lux.toInt())
                         put("streakDays", streakDays)
                         put("timestamp", System.currentTimeMillis())
@@ -115,47 +157,16 @@ class PartnerSharingManager(context: Context) {
                 readTimeout = 8_000
                 doOutput = true
                 setRequestProperty("Content-Type", "application/json; charset=UTF-8")
+                setRequestProperty("Title", "Lux Alarm: $eventType")
             }
             conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
             val code = conn.responseCode
             conn.disconnect()
             Log.i("PartnerSharing", "Encrypted alert sent ($eventType), HTTP $code")
+            code
         } catch (e: Exception) {
             Log.w("PartnerSharing", "Failed to send encrypted partner alert", e)
-        }
-    }
-
-    /**
-     * Generates an Excel (.xlsx) report, encrypts it with the user's configured password
-     * (PBKDF2 + AES-256-GCM), and launches an email/share Intent pre-addressed to [recipientEmail].
-     */
-    fun buildEncryptedEmailIntent(context: Context, events: List<AlarmStatEvent>): Intent {
-        val cfg = _config.value
-        val xlsxFile = ExcelExporter.exportStatsToXlsx(context, events)
-        val attachmentFile =
-            if (cfg.emailPassword.isNotBlank()) {
-                val encFile = File(xlsxFile.parentFile, "${xlsxFile.name}.enc")
-                EncryptedAlertCrypto.encryptFileWithPassword(xlsxFile, encFile, cfg.emailPassword)
-                encFile
-            } else {
-                xlsxFile
-            }
-        val uri =
-            FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", attachmentFile)
-        return Intent(Intent.ACTION_SEND).apply {
-            type = "application/octet-stream"
-            if (cfg.recipientEmail.isNotBlank()) {
-                putExtra(Intent.EXTRA_EMAIL, arrayOf(cfg.recipientEmail))
-            }
-            putExtra(Intent.EXTRA_SUBJECT, "Lux Alarm Encrypted Wake-up Report")
-            putExtra(
-                Intent.EXTRA_TEXT,
-                if (cfg.emailPassword.isNotBlank())
-                    "Attached is your AES-256-GCM encrypted Lux Alarm Excel report (.xlsx.enc)."
-                else "Attached is your Lux Alarm Excel report (.xlsx).",
-            )
-            putExtra(Intent.EXTRA_STREAM, uri)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            null
         }
     }
 
@@ -164,8 +175,9 @@ class PartnerSharingManager(context: Context) {
         private const val KEY_PUSH_ENABLED = "push_enabled"
         private const val KEY_RELAY_URL = "relay_url"
         private const val KEY_PAIRING_KEY = "pairing_key"
-        private const val KEY_EMAIL_ENABLED = "email_enabled"
-        private const val KEY_RECIPIENT_EMAIL = "recipient_email"
-        private const val KEY_EMAIL_PASSWORD = "email_password"
+        private const val KEY_ALERT_ON_WAKE = "alert_on_wake"
+        private const val KEY_ALERT_ON_RELAPSE = "alert_on_relapse"
+        private const val KEY_ALERT_ON_MANUAL = "alert_on_manual"
+        private const val KEY_INCLUDE_LABEL = "include_label"
     }
 }

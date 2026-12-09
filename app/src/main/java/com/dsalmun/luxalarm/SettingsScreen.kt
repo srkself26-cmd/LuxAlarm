@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.launch
 
 /** The live reading as [State], so a caller can defer the read to where it is shown. */
 @Composable
@@ -115,7 +116,7 @@ fun SettingsScreen(
         onRetriggerDarkMinutesChange = { settingsManager.setRetriggerDarkMinutes(it) },
         partnerConfig = partnerConfig,
         onPartnerConfigChange = { partnerSharingManager.updateConfig(it) },
-        onGeneratePairingKey = { partnerSharingManager.generateNewPairingKey() },
+        onGeneratePairingKey = { partnerSharingManager.generateServerlessChannel() },
         onRevokePartnerSharing = { partnerSharingManager.revokePartnerSharing() },
     )
 }
@@ -417,28 +418,29 @@ internal fun PartnerSharingSetting(
     onGeneratePairingKey: () -> Unit,
     onRevokeAll: () -> Unit,
 ) {
+    val context = LocalContext.current
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = "Partner & Encrypted Sharing",
+                text = "Accountability Partner Alerts",
                 fontSize = 18.sp,
                 fontWeight = FontWeight.Medium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
-            // Option 1: E2E Encrypted Partner Push Alerts
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Encrypted Partner Push Alerts", fontWeight = FontWeight.SemiBold)
+                    Text("Encrypted Internet Push Alerts", fontWeight = FontWeight.SemiBold)
                     Text(
-                        "Send AES-256-GCM encrypted wake/relapse alerts to a relay URL.",
+                        "Serverless AES-256-GCM encrypted alerts over ntfy.sh or any HTTPS webhook.",
                         fontSize = 12.sp,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
                     )
@@ -450,10 +452,13 @@ internal fun PartnerSharingSetting(
             }
 
             if (config.pushEnabled) {
+                Button(onClick = onGeneratePairingKey, modifier = Modifier.fillMaxWidth()) {
+                    Text("Generate Secure ntfy.sh Channel & Key")
+                }
                 OutlinedTextField(
                     value = config.relayUrl,
                     onValueChange = { onConfigChange(config.copy(relayUrl = it)) },
-                    label = { Text("HTTPS Relay / Webhook URL") },
+                    label = { Text("HTTPS Relay URL (e.g. https://ntfy.sh/...)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -464,55 +469,96 @@ internal fun PartnerSharingSetting(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedButton(onClick = onGeneratePairingKey, modifier = Modifier.fillMaxWidth()) {
-                    Text("Generate New Pairing Key")
-                }
-            }
 
-            HorizontalDivider()
-
-            // Option 2: Encrypted Email Reports
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text("Encrypted Email Reports", fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Password-encrypt Excel (.xlsx.enc) reports before emailing.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                    )
-                }
-                Switch(
-                    checked = config.emailEnabled,
-                    onCheckedChange = { onConfigChange(config.copy(emailEnabled = it)) },
-                )
-            }
-
-            if (config.emailEnabled) {
-                OutlinedTextField(
-                    value = config.recipientEmail,
-                    onValueChange = { onConfigChange(config.copy(recipientEmail = it)) },
-                    label = { Text("Partner Email Address") },
-                    singleLine = true,
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                )
-                OutlinedTextField(
-                    value = config.emailPassword,
-                    onValueChange = { onConfigChange(config.copy(emailPassword = it)) },
-                    label = { Text("Encryption Password") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val intent = AppContainer.partnerSharingManager.buildSharePairingIntent()
+                            context.startActivity(
+                                android.content.Intent.createChooser(intent, "Share Pairing Info"),
+                            )
+                        },
+                        enabled = config.relayUrl.isNotBlank() && config.pairingKeyBase64.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Share Pairing")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            kotlinx.coroutines.CoroutineScope(AppContainer.ioDispatcher).launch {
+                                val code =
+                                    AppContainer.partnerSharingManager.sendEncryptedPartnerAlert(
+                                        eventType = "TEST_ALERT",
+                                        alarmLabel = "Test",
+                                        lux = 100f,
+                                        streakDays = 1,
+                                        forceSend = true,
+                                    )
+                                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    android.widget.Toast.makeText(
+                                            context,
+                                            if (code != null && code in 200..299)
+                                                "Test alert sent (HTTP $code)"
+                                            else "Test alert failed (${code ?: "network error"})",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        )
+                                        .show()
+                                }
+                            }
+                        },
+                        enabled = config.relayUrl.isNotBlank() && config.pairingKeyBase64.isNotBlank(),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Test Alert")
+                    }
+                }
 
-            if (config.pushEnabled || config.emailEnabled) {
+                HorizontalDivider()
+
+                PartnerToggleRow(
+                    label = "Alert on Wake Confirmed",
+                    checked = config.alertOnWake,
+                    onCheckedChange = { onConfigChange(config.copy(alertOnWake = it)) },
+                )
+                PartnerToggleRow(
+                    label = "Alert on Darkness Relapse",
+                    checked = config.alertOnRelapse,
+                    onCheckedChange = { onConfigChange(config.copy(alertOnRelapse = it)) },
+                )
+                PartnerToggleRow(
+                    label = "Alert on Manual Dismissal",
+                    checked = config.alertOnManual,
+                    onCheckedChange = { onConfigChange(config.copy(alertOnManual = it)) },
+                )
+                PartnerToggleRow(
+                    label = "Include Alarm Label",
+                    checked = config.includeLabel,
+                    onCheckedChange = { onConfigChange(config.copy(includeLabel = it)) },
+                )
+
                 TextButton(onClick = onRevokeAll, modifier = Modifier.align(Alignment.End)) {
-                    Text("Revoke All Sharing", color = MaterialTheme.colorScheme.error)
+                    Text("Revoke Partner Sharing", color = MaterialTheme.colorScheme.error)
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PartnerToggleRow(
+    label: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }

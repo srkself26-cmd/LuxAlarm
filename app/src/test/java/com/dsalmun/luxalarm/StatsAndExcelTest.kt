@@ -127,17 +127,15 @@ class StatsAndExcelTest {
     }
 
     @Test
-    fun encryptedAlertCrypto_roundTripsPayloadAndPasswordEncryptedFile() {
+    fun encryptedAlertCrypto_roundTripsPayloadAndGeneratesTopic() {
+        val topic = EncryptedAlertCrypto.generateSecureTopicId()
+        assertTrue(topic.startsWith("luxalarm-"))
+        assertTrue(topic.length > 20)
+
         val key = EncryptedAlertCrypto.generatePairingKeyBase64()
         val plaintext = """{"event":"WAKE_CONFIRMED","lux":180,"streakDays":3}"""
         val ciphertext = EncryptedAlertCrypto.encryptPayload(plaintext, key)
         val decrypted = EncryptedAlertCrypto.decryptPayload(ciphertext, key)
         assertEquals(plaintext, decrypted)
-
-        val src = tempFolder.newFile("plain.txt").apply { writeText("secret-xlsx-bytes") }
-        val enc = tempFolder.newFile("plain.txt.enc")
-        EncryptedAlertCrypto.encryptFileWithPassword(src, enc, "my-strong-password")
-        val decryptedBytes = EncryptedAlertCrypto.decryptFileWithPassword(enc, "my-strong-password")
-        assertEquals("secret-xlsx-bytes", String(decryptedBytes))
     }
 }
