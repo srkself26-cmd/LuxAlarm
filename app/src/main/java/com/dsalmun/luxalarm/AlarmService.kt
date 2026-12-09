@@ -67,6 +67,7 @@ class AlarmService : Service(), SensorEventListener {
     private var alarmVolumeWatcher: ContentObserver? = null
     private val prepareDeadlines = Handler(Looper.getMainLooper())
     private val monitoringHandler = Handler(Looper.getMainLooper())
+    private val fadeHandler = Handler(Looper.getMainLooper())
     private var latestStartId = 0
 
     private var activeAlarmId = -1
@@ -376,7 +377,9 @@ class AlarmService : Service(), SensorEventListener {
         try {
             player.setDataSource(applicationContext, uri)
             player.setAudioAttributes(audioAttrs)
-            player.setVolume(volume, volume)
+            val fadeSeconds = AppContainer.settingsManager.getFadeInSeconds()
+            val initialVol = if (fadeSeconds > 0) (volume * 0.08f).coerceAtLeast(0.05f) else volume
+            player.setVolume(initialVol, initialVol)
             player.setWakeMode(applicationContext, PowerManager.PARTIAL_WAKE_LOCK)
             player.isLooping = true
             player.setOnPreparedListener { prepared ->
@@ -384,6 +387,9 @@ class AlarmService : Service(), SensorEventListener {
                 if (!alarmStopped && mediaPlayer === prepared) {
                     prepared.start()
                     AlarmStartWakeLock.release()
+                    if (fadeSeconds > 0) {
+                        scheduleVolumeFadeIn(prepared, initialVol, volume, fadeSeconds)
+                    }
                 }
             }
             player.setOnErrorListener { _, what, extra ->
@@ -463,7 +469,8 @@ class AlarmService : Service(), SensorEventListener {
             if (lux >= requiredLux) {
                 if (!autoSilenceScheduled) {
                     autoSilenceScheduled = true
-                    monitoringHandler.postDelayed(autoSilenceRunnable, AUTO_SILENCE_BRIGHT_MS)
+                    val holdMs = AppContainer.settingsManager.getAutoSilenceSeconds() * 1_000L
+                    monitoringHandler.postDelayed(autoSilenceRunnable, holdMs)
                 }
             } else if (autoSilenceScheduled) {
                 monitoringHandler.removeCallbacks(autoSilenceRunnable)
@@ -563,6 +570,7 @@ class AlarmService : Service(), SensorEventListener {
         }
         mediaPlayer = null
         prepareDeadlines.removeCallbacksAndMessages(null)
+        fadeHandler.removeCallbacksAndMessages(null)
 
         vibrator?.cancel()
         vibrator = null
@@ -572,6 +580,31 @@ class AlarmService : Service(), SensorEventListener {
         audioFocusRequest?.let { audioManager?.abandonAudioFocusRequest(it) }
         audioFocusRequest = null
         audioManager = null
+    }
+
+    private fun scheduleVolumeFadeIn(
+        player: MediaPlayer,
+        startVolume: Float,
+        targetVolume: Float,
+        fadeSeconds: Int,
+    ) {
+        fadeHandler.removeCallbacksAndMessages(null)
+        val steps = (fadeSeconds * 2).coerceAtLeast(1)
+        val stepMs = (fadeSeconds * 1000L) / steps
+        for (step in 1..steps) {
+            fadeHandler.postDelayed(
+                {
+                    if (!alarmStopped && mediaPlayer === player) {
+                        val frac = step.toFloat() / steps
+                        val v = startVolume + (targetVolume - startVolume) * frac
+                        try {
+                            player.setVolume(v, v)
+                        } catch (_: IllegalStateException) {}
+                    }
+                },
+                step * stepMs,
+            )
+        }
     }
 
     private fun stopAlarm() {

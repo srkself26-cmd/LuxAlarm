@@ -49,6 +49,7 @@ import com.dsalmun.luxalarm.data.AlarmStatEvent
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -59,6 +60,9 @@ fun StatisticsScreen(onBackClick: () -> Unit) {
     var dateFilter by remember { mutableStateOf(DateRangeFilter.LAST_30_DAYS) }
     var typeFilter by remember { mutableStateOf(AlarmTypeFilter.ALL) }
     var dismissalFilter by remember { mutableStateOf(DismissalFilter.ALL) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
 
     val filteredEvents =
         remember(allEvents, dateFilter, typeFilter, dismissalFilter) {
@@ -77,6 +81,16 @@ fun StatisticsScreen(onBackClick: () -> Unit) {
                             painter = painterResource(R.drawable.arrow_back_24px),
                             contentDescription = "Back",
                         )
+                    }
+                },
+                actions = {
+                    if (allEvents.isNotEmpty()) {
+                        IconButton(onClick = { showClearConfirm = true }) {
+                            Icon(
+                                painter = painterResource(R.drawable.delete_24px),
+                                contentDescription = "Clear Statistics",
+                            )
+                        }
                     }
                 },
                 colors =
@@ -121,6 +135,30 @@ fun StatisticsScreen(onBackClick: () -> Unit) {
                 2 -> ExportTab(events = filteredEvents, summary = summary)
             }
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            title = { Text("Clear wake-up statistics?") },
+            text = { Text("This will delete all recorded alarm sessions and streaks.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        scope.launch {
+                            AppContainer.repository.clearAllStats()
+                            LuxAlarmStatsWidgetProvider.updateAllWidgets(context)
+                        }
+                    },
+                ) {
+                    Text("Clear", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) { Text("Cancel") }
+            },
+        )
     }
 }
 

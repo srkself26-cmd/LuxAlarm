@@ -92,6 +92,8 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
             intent.getStringExtra("alarm_sub_label")?.takeIf { it.isNotBlank() }
                 ?: AlarmService.activeRingingSubLabel
         requiredLightLevel = AppContainer.settingsManager.getRequiredLuxLevel()
+        val ringingTheme = AppContainer.settingsManager.getRingingTheme()
+        val autoSilenceSeconds = AppContainer.settingsManager.getAutoSilenceSeconds()
         setupScreenWake()
         setupLightSensor()
 
@@ -103,6 +105,8 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
                     now = now,
                     alarmLabel = alarmLabel,
                     alarmSubLabel = alarmSubLabel,
+                    ringingTheme = ringingTheme,
+                    autoSilenceSeconds = autoSilenceSeconds,
                     onStopAlarm = { stopAlarm() },
                 )
             }
@@ -248,14 +252,20 @@ fun AlarmRingingScreen(
     now: Date = remember { Date() },
     alarmLabel: String = "",
     alarmSubLabel: String = "",
+    ringingTheme: SettingsManager.RingingTheme = SettingsManager.RingingTheme.AURORA,
+    autoSilenceSeconds: Int = SettingsManager.DEFAULT_AUTO_SILENCE_SECONDS,
 ) {
     val isButtonEnabled by
         remember(currentLightLevel, requiredLightLevel) {
             derivedStateOf { currentLightLevel() >= requiredLightLevel }
         }
+    val backgroundBrush =
+        remember(ringingTheme) {
+            Brush.verticalGradient(ringingTheme.colors.map { Color(it) })
+        }
 
     BoxWithConstraints(
-        modifier = Modifier.fillMaxSize().background(brush = AlarmBackground),
+        modifier = Modifier.fillMaxSize().background(brush = backgroundBrush),
         contentAlignment = Alignment.Center,
     ) {
         val compact = maxHeight < COMPACT_HEIGHT
@@ -270,8 +280,14 @@ fun AlarmRingingScreen(
                 Spacer(modifier = Modifier.height(if (compact) 12.dp else 24.dp))
                 AlarmLabelDisplay(alarmLabel, alarmSubLabel, compact)
             }
-            Spacer(modifier = Modifier.height(if (compact) 16.dp else 48.dp))
-            LightSensorIndicator(currentLightLevel, requiredLightLevel, isButtonEnabled, compact)
+            Spacer(modifier = Modifier.height(if (compact) 16.dp else 40.dp))
+            LightSensorIndicator(
+                currentLightLevel,
+                requiredLightLevel,
+                isButtonEnabled,
+                autoSilenceSeconds,
+                compact,
+            )
             AlarmControlButton(isButtonEnabled, onStopAlarm)
         }
     }
@@ -351,13 +367,20 @@ private fun LightSensorIndicator(
     currentLightLevel: () -> Float,
     requiredLightLevel: Float,
     isButtonEnabled: Boolean,
+    autoSilenceSeconds: Int,
     compact: Boolean,
 ) {
     val lux by remember(currentLightLevel) { derivedStateOf { currentLightLevel().toInt() } }
+    val progress by
+        remember(currentLightLevel, requiredLightLevel) {
+            derivedStateOf {
+                (currentLightLevel() / requiredLightLevel.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            }
+        }
     Card(
-        modifier = Modifier.fillMaxWidth(0.8f).padding(bottom = if (compact) 12.dp else 24.dp),
-        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.1f)),
-        shape = RoundedCornerShape(16.dp),
+        modifier = Modifier.fillMaxWidth(0.84f).padding(bottom = if (compact) 12.dp else 24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White.copy(alpha = 0.14f)),
+        shape = RoundedCornerShape(20.dp),
     ) {
         Column(
             modifier = Modifier.padding(16.dp).fillMaxWidth(),
@@ -368,20 +391,29 @@ private fun LightSensorIndicator(
                 text = "Light Level",
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.7f),
+                color = Color.White.copy(alpha = 0.75f),
             )
             Text(
                 text = "$lux lx",
-                fontSize = 20.sp,
+                fontSize = 24.sp,
                 fontWeight = FontWeight.Bold,
                 color = if (isButtonEnabled) Color(0xFF10B981) else Color.White,
             )
+            Spacer(modifier = Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { progress },
+                modifier = Modifier.fillMaxWidth().height(8.dp),
+                color = if (isButtonEnabled) Color(0xFF10B981) else Color.White,
+                trackColor = Color.White.copy(alpha = 0.25f),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text =
-                    if (isButtonEnabled) "Bright enough!"
+                    if (isButtonEnabled)
+                        "Bright enough! Auto-silencing after ${autoSilenceSeconds}s..."
                     else "Need ${requiredLightLevel.toInt()} lx minimum",
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.6f),
+                color = Color.White.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
             )
             if (!isButtonEnabled) {

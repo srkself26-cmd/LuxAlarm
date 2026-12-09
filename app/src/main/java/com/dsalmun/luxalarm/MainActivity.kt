@@ -27,6 +27,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -108,7 +110,14 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            LuxAlarmTheme {
+            val appThemeMode by AppContainer.settingsManager.appThemeMode.collectAsState()
+            val darkTheme =
+                when (appThemeMode) {
+                    SettingsManager.AppThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    SettingsManager.AppThemeMode.LIGHT -> false
+                    SettingsManager.AppThemeMode.DARK -> true
+                }
+            LuxAlarmTheme(darkTheme = darkTheme) {
                 LuxAlarmApp(permissionIssues = permissionIssues, onFixPermission = ::fixPermission)
                 pendingPrompt?.let { issue ->
                     PermissionRationaleDialog(

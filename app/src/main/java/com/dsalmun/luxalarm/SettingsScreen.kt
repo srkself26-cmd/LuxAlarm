@@ -21,13 +21,17 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -96,6 +100,10 @@ fun SettingsScreen(
     val requiredLuxLevel by settingsManager.requiredLuxLevel.collectAsState()
     val monitorDurationMinutes by settingsManager.monitorDurationMinutes.collectAsState()
     val retriggerDarkMinutes by settingsManager.retriggerDarkMinutes.collectAsState()
+    val autoSilenceSeconds by settingsManager.autoSilenceSeconds.collectAsState()
+    val fadeInSeconds by settingsManager.fadeInSeconds.collectAsState()
+    val ringingTheme by settingsManager.ringingTheme.collectAsState()
+    val appThemeMode by settingsManager.appThemeMode.collectAsState()
     val partnerConfig by partnerSharingManager.config.collectAsState()
     var sliderValue by remember(requiredLuxLevel) { mutableFloatStateOf(requiredLuxLevel) }
 
@@ -114,6 +122,14 @@ fun SettingsScreen(
         },
         onMonitorDurationChange = { settingsManager.setMonitorDurationMinutes(it) },
         onRetriggerDarkMinutesChange = { settingsManager.setRetriggerDarkMinutes(it) },
+        autoSilenceSeconds = autoSilenceSeconds,
+        onAutoSilenceSecondsChange = { settingsManager.setAutoSilenceSeconds(it) },
+        fadeInSeconds = fadeInSeconds,
+        onFadeInSecondsChange = { settingsManager.setFadeInSeconds(it) },
+        ringingTheme = ringingTheme,
+        onRingingThemeChange = { settingsManager.setRingingTheme(it) },
+        appThemeMode = appThemeMode,
+        onAppThemeModeChange = { settingsManager.setAppThemeMode(it) },
         partnerConfig = partnerConfig,
         onPartnerConfigChange = { partnerSharingManager.updateConfig(it) },
         onGeneratePairingKey = { partnerSharingManager.generateServerlessChannel() },
@@ -135,6 +151,14 @@ fun SettingsScreenContent(
     onMonitorEnabledChange: (Boolean) -> Unit = {},
     onMonitorDurationChange: (Int) -> Unit = {},
     onRetriggerDarkMinutesChange: (Int) -> Unit = {},
+    autoSilenceSeconds: Int = SettingsManager.DEFAULT_AUTO_SILENCE_SECONDS,
+    onAutoSilenceSecondsChange: (Int) -> Unit = {},
+    fadeInSeconds: Int = SettingsManager.DEFAULT_FADE_IN_SECONDS,
+    onFadeInSecondsChange: (Int) -> Unit = {},
+    ringingTheme: SettingsManager.RingingTheme = SettingsManager.RingingTheme.AURORA,
+    onRingingThemeChange: (SettingsManager.RingingTheme) -> Unit = {},
+    appThemeMode: SettingsManager.AppThemeMode = SettingsManager.AppThemeMode.SYSTEM,
+    onAppThemeModeChange: (SettingsManager.AppThemeMode) -> Unit = {},
     partnerConfig: PartnerSharingConfig = PartnerSharingConfig(),
     onPartnerConfigChange: (PartnerSharingConfig) -> Unit = {},
     onGeneratePairingKey: () -> Unit = {},
@@ -181,6 +205,16 @@ fun SettingsScreenContent(
                 onMonitorEnabledChange = onMonitorEnabledChange,
                 onMonitorDurationChange = onMonitorDurationChange,
                 onRetriggerDarkMinutesChange = onRetriggerDarkMinutesChange,
+            )
+            WakeAndAppearanceSetting(
+                autoSilenceSeconds = autoSilenceSeconds,
+                onAutoSilenceSecondsChange = onAutoSilenceSecondsChange,
+                fadeInSeconds = fadeInSeconds,
+                onFadeInSecondsChange = onFadeInSecondsChange,
+                ringingTheme = ringingTheme,
+                onRingingThemeChange = onRingingThemeChange,
+                appThemeMode = appThemeMode,
+                onAppThemeModeChange = onAppThemeModeChange,
             )
             PartnerSharingSetting(
                 config = partnerConfig,
@@ -298,6 +332,24 @@ internal fun LuxLevelSetting(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+
+            Spacer(modifier = Modifier.height(12.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            ) {
+                listOf("Dim 30" to 30f, "Room 100" to 100f, "Bright 300" to 300f).forEach {
+                    (label, preset) ->
+                    FilterChip(
+                        selected = currentValue.toInt() == preset.toInt(),
+                        onClick = {
+                            onValueChange(preset)
+                            onValueChangeFinished()
+                        },
+                        label = { Text(label, fontSize = 12.sp) },
+                    )
+                }
+            }
         }
     }
 }
@@ -403,6 +455,143 @@ private fun MinuteStepperRow(
             OutlinedButton(
                 onClick = { onValueChange((valueMinutes + stepMinutes).coerceAtMost(maxMinutes)) },
                 enabled = valueMinutes < maxMinutes,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("+")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WakeAndAppearanceSetting(
+    autoSilenceSeconds: Int,
+    onAutoSilenceSecondsChange: (Int) -> Unit,
+    fadeInSeconds: Int,
+    onFadeInSecondsChange: (Int) -> Unit,
+    ringingTheme: SettingsManager.RingingTheme,
+    onRingingThemeChange: (SettingsManager.RingingTheme) -> Unit,
+    appThemeMode: SettingsManager.AppThemeMode,
+    onAppThemeModeChange: (SettingsManager.AppThemeMode) -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = "Wake Behavior & Appearance",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            UnitStepperRow(
+                label = "Light Hold to Silence",
+                value = autoSilenceSeconds,
+                unit = "s",
+                min = SettingsManager.MIN_AUTO_SILENCE_SECONDS,
+                max = SettingsManager.MAX_AUTO_SILENCE_SECONDS,
+                step = 1,
+                onValueChange = onAutoSilenceSecondsChange,
+            )
+
+            UnitStepperRow(
+                label = "Gentle Volume Fade-In",
+                value = fadeInSeconds,
+                unit = "s",
+                min = 0,
+                max = SettingsManager.MAX_FADE_IN_SECONDS,
+                step = 10,
+                onValueChange = onFadeInSecondsChange,
+            )
+
+            HorizontalDivider()
+
+            Text(
+                text = "App Theme",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SettingsManager.AppThemeMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = appThemeMode == mode,
+                        onClick = { onAppThemeModeChange(mode) },
+                        label = { Text(mode.displayName) },
+                    )
+                }
+            }
+
+            Text(
+                text = "Ringing Screen Theme",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                SettingsManager.RingingTheme.entries.forEach { theme ->
+                    FilterChip(
+                        selected = ringingTheme == theme,
+                        onClick = { onRingingThemeChange(theme) },
+                        leadingIcon = {
+                            Box(
+                                modifier =
+                                    Modifier.size(12.dp)
+                                        .background(Color(theme.colors.first()), CircleShape),
+                            )
+                        },
+                        label = { Text(theme.displayName) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UnitStepperRow(
+    label: String,
+    value: Int,
+    unit: String,
+    min: Int,
+    max: Int,
+    step: Int,
+    onValueChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = { onValueChange((value - step).coerceAtLeast(min)) },
+                enabled = value > min,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("-")
+            }
+            Text(
+                text = "$value $unit",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            OutlinedButton(
+                onClick = { onValueChange((value + step).coerceAtMost(max)) },
+                enabled = value < max,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             ) {
                 Text("+")

@@ -137,6 +137,7 @@ fun AlarmScreen(
         onFixPermission = onFixPermission,
         onSettingsClick = onSettingsClick,
         onStatisticsClick = onStatisticsClick,
+        requiredLuxLevel = AppContainer.settingsManager.getRequiredLuxLevel(),
         onAddClick = {
             editingAlarmId = null
             showTimePickerDialog = true
@@ -265,6 +266,7 @@ fun AlarmScreenContent(
     onRingtoneClick: (AlarmItem) -> Unit,
     onStatisticsClick: () -> Unit = {},
     onLabelsClick: (AlarmItem) -> Unit = {},
+    requiredLuxLevel: Float = SettingsManager.DEFAULT_LUX_LEVEL,
     permissionIssues: List<PermissionIssue> = emptyList(),
     onFixPermission: (PermissionIssue) -> Unit = {},
 ) {
@@ -335,6 +337,15 @@ fun AlarmScreenContent(
                         PermissionBanners(issues = permissionIssues, onFix = onFixPermission)
                     }
                 }
+                val nextActive =
+                    alarmStates
+                        .filter { it.alarm.isActive && !it.isSkippingNext }
+                        .minByOrNull { it.nextTriggerMillis }
+                if (nextActive != null) {
+                    item(key = "next-alarm-hero", contentType = "hero") {
+                        NextAlarmSummaryBanner(nextActive, requiredLuxLevel)
+                    }
+                }
                 items(alarmStates, key = { it.alarm.id }, contentType = { "alarm" }) { state ->
                     val alarm = state.alarm
                     AlarmRow(
@@ -355,6 +366,56 @@ fun AlarmScreenContent(
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun NextAlarmSummaryBanner(
+    nextState: AlarmViewModel.AlarmUiState,
+    requiredLuxLevel: Float,
+) {
+    val alarm = nextState.alarm
+    val remainingMs = (nextState.nextTriggerMillis - nextState.nowMillis).coerceAtLeast(0L)
+    val hours = (remainingMs / (60 * 60_000L)).toInt()
+    val mins = ((remainingMs % (60 * 60_000L)) / 60_000L).toInt()
+    val countdownText = if (hours > 0) "in ${hours}h ${mins}m" else "in ${mins}m"
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Next Alarm",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                )
+                Text(
+                    text =
+                        String.format(
+                            LocalLocale.current.platformLocale,
+                            "%02d:%02d · %s",
+                            alarm.hour,
+                            alarm.minute,
+                            countdownText,
+                        ),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+            }
+            Text(
+                text = "${requiredLuxLevel.toInt()} lx",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

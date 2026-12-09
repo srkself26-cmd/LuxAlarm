@@ -176,4 +176,29 @@ class SettingsManagerTest {
         manager.setRetriggerDarkMinutes(99)
         assertEquals(SettingsManager.MAX_RETRIGGER_DARK_MINUTES, manager.getRetriggerDarkMinutes())
     }
+
+    @Test
+    fun wakeAndThemeSettings_persistAndClampValues() {
+        val manager = SettingsManager(context)
+        assertEquals(SettingsManager.DEFAULT_AUTO_SILENCE_SECONDS, manager.getAutoSilenceSeconds())
+        assertEquals(SettingsManager.DEFAULT_FADE_IN_SECONDS, manager.getFadeInSeconds())
+        assertEquals(SettingsManager.RingingTheme.AURORA, manager.getRingingTheme())
+        assertEquals(SettingsManager.AppThemeMode.SYSTEM, manager.getAppThemeMode())
+
+        manager.setAutoSilenceSeconds(8)
+        manager.setFadeInSeconds(30)
+        manager.setRingingTheme(SettingsManager.RingingTheme.SUNRISE)
+        manager.setAppThemeMode(SettingsManager.AppThemeMode.DARK)
+
+        val fresh = SettingsManager(context)
+        assertEquals(8, fresh.getAutoSilenceSeconds())
+        assertEquals(30, fresh.getFadeInSeconds())
+        assertEquals(SettingsManager.RingingTheme.SUNRISE, fresh.getRingingTheme())
+        assertEquals(SettingsManager.AppThemeMode.DARK, fresh.getAppThemeMode())
+
+        manager.setAutoSilenceSeconds(99)
+        assertEquals(SettingsManager.MAX_AUTO_SILENCE_SECONDS, manager.getAutoSilenceSeconds())
+        manager.setFadeInSeconds(-5)
+        assertEquals(0, manager.getFadeInSeconds())
+    }
 }
