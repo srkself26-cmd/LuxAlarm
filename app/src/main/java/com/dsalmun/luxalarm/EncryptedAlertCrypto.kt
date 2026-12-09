@@ -27,7 +27,9 @@ import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
+import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
@@ -39,6 +41,8 @@ import javax.crypto.spec.SecretKeySpec
 object EncryptedAlertCrypto {
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_BITS = 128
+    private const val SALT_LENGTH = 16
+    private const val PBKDF2_ITERATIONS = 10_000
     private val secureRandom = SecureRandom()
 
     data class EcKeyPairBase64(val publicKeyBase64: String, val privateKeyBase64: String)
@@ -108,5 +112,37 @@ object EncryptedAlertCrypto {
             GCMParameterSpec(GCM_TAG_BITS, iv),
         )
         return String(cipher.doFinal(ciphertext), Charsets.UTF_8)
+    }
+
+    /** Encrypts [plainBytes] with [password] using PBKDF2WithHmacSHA256 + AES-256-GCM. */
+    fun encryptBytesWithPassword(plainBytes: ByteArray, password: String): ByteArray {
+        val salt = ByteArray(SALT_LENGTH).also { secureRandom.nextBytes(it) }
+        val iv = ByteArray(GCM_IV_LENGTH).also { secureRandom.nextBytes(it) }
+        val key = derivePasswordKey(password, salt)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        val ciphertext = cipher.doFinal(plainBytes)
+        return ByteBuffer.allocate(salt.size + iv.size + ciphertext.size)
+            .put(salt)
+            .put(iv)
+            .put(ciphertext)
+            .array()
+    }
+
+    fun decryptBytesWithPassword(encryptedBytes: ByteArray, password: String): ByteArray {
+        require(encryptedBytes.size > SALT_LENGTH + GCM_IV_LENGTH) { "Invalid backup payload" }
+        val salt = encryptedBytes.copyOfRange(0, SALT_LENGTH)
+        val iv = encryptedBytes.copyOfRange(SALT_LENGTH, SALT_LENGTH + GCM_IV_LENGTH)
+        val ciphertext = encryptedBytes.copyOfRange(SALT_LENGTH + GCM_IV_LENGTH, encryptedBytes.size)
+        val key = derivePasswordKey(password, salt)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(GCM_TAG_BITS, iv))
+        return cipher.doFinal(ciphertext)
+    }
+
+    private fun derivePasswordKey(password: String, salt: ByteArray): SecretKeySpec {
+        val factory = SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        val spec = PBEKeySpec(password.toCharArray(), salt, PBKDF2_ITERATIONS, 256)
+        return SecretKeySpec(factory.generateSecret(spec).encoded, "AES")
     }
 }

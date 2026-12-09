@@ -181,6 +181,19 @@ class AlarmRepository(
         alarmStatDao.clearAll()
     }
 
+    override suspend fun getAllAlarmsSnapshot(): List<AlarmItem> = alarmDao.getAllAlarmsSnapshot()
+
+    override suspend fun replaceAllAlarmsAndStats(
+        alarms: List<AlarmItem>,
+        stats: List<AlarmStatEvent>,
+    ) {
+        alarmDao.deleteAllAlarms()
+        alarms.forEach { alarmDao.insert(it.copy(id = 0)) }
+        alarmStatDao.clearAll()
+        stats.forEach { alarmStatDao.insert(it.copy(id = 0)) }
+        scheduleNextAlarm()
+    }
+
     override suspend fun scheduleNextAlarm(): Boolean {
         val activeAlarms = alarmDao.getActiveAlarms()
 

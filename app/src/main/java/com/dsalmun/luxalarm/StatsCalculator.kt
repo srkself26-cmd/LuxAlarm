@@ -41,6 +41,14 @@ enum class DismissalFilter(val label: String) {
     MANUAL("Manual"),
 }
 
+data class WakeWindowBucket(
+    val hour24: Int,
+    val hourLabel: String,
+    val avgLux: Int,
+    val avgReactionSeconds: Int,
+    val sessionCount: Int,
+)
+
 data class AlarmStatsSummary(
     val totalSessions: Int,
     val autoLightCount: Int,
@@ -201,5 +209,37 @@ object StatsCalculator {
             }
 
         return current to best
+    }
+
+    fun computeWeeklyWakeWindows(
+        events: List<AlarmStatEvent>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): List<WakeWindowBucket> {
+        val zone = ZoneId.systemDefault()
+        val cutoff =
+            Instant.ofEpochMilli(nowMillis)
+                .atZone(zone)
+                .toLocalDate()
+                .minusDays(6)
+                .atStartOfDay(zone)
+                .toInstant()
+                .toEpochMilli()
+
+        val recent = events.filter { it.startedAtMillis >= cutoff }
+        if (recent.isEmpty()) return emptyList()
+
+        return recent
+            .groupBy { Instant.ofEpochMilli(it.startedAtMillis).atZone(zone).hour }
+            .entries
+            .sortedBy { it.key }
+            .map { (hour, group) ->
+                WakeWindowBucket(
+                    hour24 = hour,
+                    hourLabel = String.format("%02d:00", hour),
+                    avgLux = group.map { it.luxAtSilence }.average().roundToInt(),
+                    avgReactionSeconds = group.map { it.reactionSeconds }.average().roundToInt(),
+                    sessionCount = group.size,
+                )
+            }
     }
 }

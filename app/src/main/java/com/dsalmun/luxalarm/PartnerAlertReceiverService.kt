@@ -138,6 +138,7 @@ class PartnerAlertReceiverService : Service() {
         val title =
             when (eventType) {
                 "DARK_RELAPSE" -> "Partner Alert: Darkness Relapse!"
+                "ESCALATION_UNRESPONSIVE" -> "Partner Escalation: Still Asleep!"
                 "WAKE_CONFIRMED" -> "Partner Wake-up Confirmed"
                 "WAKE_WITH_RELAPSE" -> "Partner Awake (Had Relapse)"
                 "MANUAL_DISMISS" -> "Partner Dismissed Manually"

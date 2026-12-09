@@ -112,6 +112,23 @@ class AlarmService : Service(), SensorEventListener {
         }
     }
 
+    private val escalationRunnable = Runnable {
+        if (!alarmStopped && !isSilenced) {
+            CoroutineScope(AppContainer.ioDispatcher).launch {
+                val summary =
+                    runCatching {
+                        StatsCalculator.summarize(AppContainer.repository.getAllStatsSnapshot())
+                    }.getOrNull()
+                AppContainer.getPartnerSharingManagerOrNull()?.sendEncryptedPartnerAlert(
+                    eventType = "ESCALATION_UNRESPONSIVE",
+                    alarmLabel = activeLabel.ifBlank { activeSubLabel },
+                    lux = lastKnownLux,
+                    streakDays = summary?.currentStreakDays ?: 0,
+                )
+            }
+        }
+    }
+
     companion object {
         const val ACTION_STOP_ALARM = "com.dsalmun.luxalarm.STOP_ALARM"
         const val ACTION_ALARM_SILENCED = "com.dsalmun.luxalarm.ALARM_SILENCED"
@@ -233,6 +250,16 @@ class AlarmService : Service(), SensorEventListener {
             independently("vibrate") { startVibration(audioAttrs) }
         }
         independently("monitor the light sensor") { startLightSensorMonitoring() }
+        independently("schedule partner escalation") { scheduleEscalationAlert() }
+    }
+
+    private fun scheduleEscalationAlert() {
+        val partnerManager = AppContainer.getPartnerSharingManagerOrNull() ?: return
+        val cfg = partnerManager.getConfig()
+        if (cfg.pushEnabled && cfg.escalationEnabled) {
+            val delayMs = cfg.escalationDelayMinutes.coerceIn(3, 30) * 60_000L
+            monitoringHandler.postDelayed(escalationRunnable, delayMs)
+        }
     }
 
     /** Runs one alarm signal, swallowing a failure so the others still get their turn. */
@@ -496,6 +523,7 @@ class AlarmService : Service(), SensorEventListener {
     }
 
     private fun onAutoSilenceTriggered() {
+        monitoringHandler.removeCallbacks(escalationRunnable)
         if (firstSilencedAtMillis == null) {
             firstSilencedAtMillis = System.currentTimeMillis()
             firstSilenceLux = lastKnownLux

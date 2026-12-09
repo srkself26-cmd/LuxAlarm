@@ -98,6 +98,8 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.room.runtime)
     implementation(libs.room.ktx)
+    implementation(libs.zxing.core)
+    implementation(libs.zxing.embedded)
     ksp(libs.room.compiler)
     debugImplementation(libs.androidx.ui.tooling)
     // Not testImplementation: Robolectric loads the *merged* debug manifest, which an AAR only

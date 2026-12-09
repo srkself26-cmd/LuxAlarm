@@ -146,6 +146,16 @@ class FakeAlarmRepository : IAlarmRepository {
         statsFlow.value = emptyList()
     }
 
+    override suspend fun getAllAlarmsSnapshot(): List<AlarmItem> = alarmsFlow.value
+
+    override suspend fun replaceAllAlarmsAndStats(
+        alarms: List<AlarmItem>,
+        stats: List<AlarmStatEvent>,
+    ) {
+        alarmsFlow.value = alarms
+        statsFlow.value = stats
+    }
+
     override suspend fun skipAlarms(ids: List<Int>, dismissedTriggerMillis: Long): Boolean {
         skipAlarmsCallCount++
         lastSkipIds = ids

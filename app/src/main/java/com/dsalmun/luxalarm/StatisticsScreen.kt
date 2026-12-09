@@ -56,6 +56,12 @@ import kotlinx.coroutines.launch
 fun StatisticsScreen(onBackClick: () -> Unit) {
     val allEvents by
         AppContainer.repository.getAllStats().collectAsStateWithLifecycle(initialValue = emptyList())
+    val insightsEnabled by
+        AppContainer.settingsManager.bedtimeInsightsEnabled.collectAsStateWithLifecycle()
+    val bedtimeHour by AppContainer.settingsManager.bedtimeHour.collectAsStateWithLifecycle()
+    val bedtimeMinute by AppContainer.settingsManager.bedtimeMinute.collectAsStateWithLifecycle()
+    val targetSleepHours by
+        AppContainer.settingsManager.targetSleepHours.collectAsStateWithLifecycle()
     var selectedTab by remember { mutableIntStateOf(0) }
     var dateFilter by remember { mutableStateOf(DateRangeFilter.LAST_30_DAYS) }
     var typeFilter by remember { mutableStateOf(AlarmTypeFilter.ALL) }
@@ -116,6 +122,11 @@ fun StatisticsScreen(onBackClick: () -> Unit) {
                 Tab(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
+                    text = { Text("Insights") },
+                )
+                Tab(
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
                     text = { Text("Export") },
                 )
             }
@@ -132,7 +143,15 @@ fun StatisticsScreen(onBackClick: () -> Unit) {
             when (selectedTab) {
                 0 -> OverviewTab(summary = summary)
                 1 -> TimelineTab(events = filteredEvents)
-                2 -> ExportTab(events = filteredEvents, summary = summary)
+                2 ->
+                    InsightsTab(
+                        events = allEvents,
+                        insightsEnabled = insightsEnabled,
+                        bedtimeHour = bedtimeHour,
+                        bedtimeMinute = bedtimeMinute,
+                        targetSleepHours = targetSleepHours,
+                    )
+                3 -> ExportTab(events = filteredEvents, summary = summary)
             }
         }
     }
@@ -501,6 +520,132 @@ private fun LegendDot(color: Color, label: String) {
         Box(modifier = Modifier.size(10.dp).background(color, CircleShape))
         Spacer(modifier = Modifier.width(6.dp))
         Text(text = label, style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+@Composable
+private fun InsightsTab(
+    events: List<AlarmStatEvent>,
+    insightsEnabled: Boolean,
+    bedtimeHour: Int,
+    bedtimeMinute: Int,
+    targetSleepHours: Float,
+) {
+    if (!insightsEnabled) {
+        Box(modifier = Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+            Text(
+                text =
+                    "Sleep & Wake Consistency Insights are turned off. Enable them in Settings → Sleep & Wake Consistency.",
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        return
+    }
+
+    val buckets = remember(events) { StatsCalculator.computeWeeklyWakeWindows(events) }
+    val bestBucket =
+        remember(buckets) {
+            buckets.maxByOrNull { it.avgLux - (it.avgReactionSeconds * 2) }
+        }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors =
+                CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Weekly Best Wake Window",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                )
+                if (bestBucket != null) {
+                    Text(
+                        text =
+                            "${bestBucket.hourLabel} · Avg ${bestBucket.avgLux} lx · ${bestBucket.avgReactionSeconds}s reaction",
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                } else {
+                    Text(
+                        text = "Complete alarms this week to discover your brightest wake window.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f),
+                    )
+                }
+                Text(
+                    text =
+                        String.format(
+                            Locale.US,
+                            "Bedtime goal: %02d:%02d · Sleep target: %.0fh",
+                            bedtimeHour,
+                            bedtimeMinute,
+                            targetSleepHours,
+                        ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.75f),
+                )
+            }
+        }
+
+        if (buckets.isNotEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors =
+                    CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(
+                        text = "Alarm Hour vs. Actual Wake-Up Lux (7 Days)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    val maxLux = buckets.maxOf { it.avgLux }.coerceAtLeast(50)
+                    val barColor = Color(0xFF10B981)
+                    val gridColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.2f)
+
+                    Canvas(modifier = Modifier.fillMaxWidth().height(160.dp)) {
+                        val w = size.width
+                        val h = size.height
+                        for (i in 0..3) {
+                            val y = h * (i / 3f)
+                            drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1.5f)
+                        }
+                        val slotW = w / buckets.size
+                        val barW = (slotW * 0.5f).coerceIn(10f, 44f)
+                        buckets.forEachIndexed { idx, bucket ->
+                            val centerX = slotW * idx + slotW / 2f
+                            val barH = (bucket.avgLux.toFloat() / maxLux).coerceIn(0f, 1f) * h
+                            drawRect(
+                                color = barColor,
+                                topLeft = Offset(centerX - barW / 2f, h - barH),
+                                size = Size(barW, barH),
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        buckets.forEach { b ->
+                            Text(
+                                text = "${b.hourLabel}\n${b.avgLux}lx",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 

@@ -48,6 +48,21 @@ class SettingsManager(context: Context) {
     private val _appThemeMode = MutableStateFlow(getAppThemeMode())
     val appThemeMode: StateFlow<AppThemeMode> = _appThemeMode.asStateFlow()
 
+    private val _bedtimeInsightsEnabled = MutableStateFlow(getBedtimeInsightsEnabled())
+    val bedtimeInsightsEnabled: StateFlow<Boolean> = _bedtimeInsightsEnabled.asStateFlow()
+
+    private val _bedtimeHour = MutableStateFlow(getBedtimeHour())
+    val bedtimeHour: StateFlow<Int> = _bedtimeHour.asStateFlow()
+
+    private val _bedtimeMinute = MutableStateFlow(getBedtimeMinute())
+    val bedtimeMinute: StateFlow<Int> = _bedtimeMinute.asStateFlow()
+
+    private val _bedtimeLeadMinutes = MutableStateFlow(getBedtimeLeadMinutes())
+    val bedtimeLeadMinutes: StateFlow<Int> = _bedtimeLeadMinutes.asStateFlow()
+
+    private val _targetSleepHours = MutableStateFlow(getTargetSleepHours())
+    val targetSleepHours: StateFlow<Float> = _targetSleepHours.asStateFlow()
+
     fun getRequiredLuxLevel(): Float {
         return prefs.getFloat(KEY_REQUIRED_LUX_LEVEL, DEFAULT_LUX_LEVEL)
     }
@@ -121,6 +136,48 @@ class SettingsManager(context: Context) {
         _appThemeMode.value = mode
     }
 
+    fun getBedtimeInsightsEnabled(): Boolean =
+        prefs.getBoolean(KEY_BEDTIME_INSIGHTS_ENABLED, true)
+
+    fun setBedtimeInsightsEnabled(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_BEDTIME_INSIGHTS_ENABLED, enabled) }
+        _bedtimeInsightsEnabled.value = enabled
+    }
+
+    fun getBedtimeHour(): Int = prefs.getInt(KEY_BEDTIME_HOUR, DEFAULT_BEDTIME_HOUR).coerceIn(0, 23)
+
+    fun getBedtimeMinute(): Int =
+        prefs.getInt(KEY_BEDTIME_MINUTE, DEFAULT_BEDTIME_MINUTE).coerceIn(0, 59)
+
+    fun setBedtimeTime(hour: Int, minute: Int) {
+        val h = hour.coerceIn(0, 23)
+        val m = minute.coerceIn(0, 59)
+        prefs.edit {
+            putInt(KEY_BEDTIME_HOUR, h)
+            putInt(KEY_BEDTIME_MINUTE, m)
+        }
+        _bedtimeHour.value = h
+        _bedtimeMinute.value = m
+    }
+
+    fun getBedtimeLeadMinutes(): Int =
+        prefs.getInt(KEY_BEDTIME_LEAD_MINUTES, DEFAULT_BEDTIME_LEAD_MINUTES).coerceIn(0, 60)
+
+    fun setBedtimeLeadMinutes(minutes: Int) {
+        val clamped = minutes.coerceIn(0, 60)
+        prefs.edit { putInt(KEY_BEDTIME_LEAD_MINUTES, clamped) }
+        _bedtimeLeadMinutes.value = clamped
+    }
+
+    fun getTargetSleepHours(): Float =
+        prefs.getFloat(KEY_TARGET_SLEEP_HOURS, DEFAULT_TARGET_SLEEP_HOURS).coerceIn(5f, 10f)
+
+    fun setTargetSleepHours(hours: Float) {
+        val clamped = hours.coerceIn(5f, 10f)
+        prefs.edit { putFloat(KEY_TARGET_SLEEP_HOURS, clamped) }
+        _targetSleepHours.value = clamped
+    }
+
     enum class RingingTheme(val displayName: String, val colors: List<Long>) {
         AURORA("Aurora", listOf(0xFF6366F1, 0xFF8B5CF6, 0xFFA855F7)),
         SUNRISE("Sunrise", listOf(0xFFEA580C, 0xFFF59E0B, 0xFFFBBF24)),
@@ -143,6 +200,15 @@ class SettingsManager(context: Context) {
         private const val KEY_FADE_IN_SECONDS = "fade_in_seconds"
         private const val KEY_RINGING_THEME = "ringing_theme"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
+        private const val KEY_BEDTIME_INSIGHTS_ENABLED = "bedtime_insights_enabled"
+        private const val KEY_BEDTIME_HOUR = "bedtime_hour"
+        private const val KEY_BEDTIME_MINUTE = "bedtime_minute"
+        private const val KEY_BEDTIME_LEAD_MINUTES = "bedtime_lead_minutes"
+        private const val KEY_TARGET_SLEEP_HOURS = "target_sleep_hours"
+        const val DEFAULT_BEDTIME_HOUR = 22
+        const val DEFAULT_BEDTIME_MINUTE = 30
+        const val DEFAULT_BEDTIME_LEAD_MINUTES = 15
+        const val DEFAULT_TARGET_SLEEP_HOURS = 8f
         const val DEFAULT_LUX_LEVEL = 50f
         const val MIN_LUX_LEVEL = 1f
         const val MAX_LUX_LEVEL = 1000f

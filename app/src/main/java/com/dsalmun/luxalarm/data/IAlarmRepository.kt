@@ -47,6 +47,10 @@ interface IAlarmRepository {
 
     suspend fun clearAllStats()
 
+    suspend fun getAllAlarmsSnapshot(): List<AlarmItem>
+
+    suspend fun replaceAllAlarmsAndStats(alarms: List<AlarmItem>, stats: List<AlarmStatEvent>)
+
     suspend fun skipAlarms(ids: List<Int>, dismissedTriggerMillis: Long): Boolean
 
     suspend fun cancelSkip(alarmId: Int): Boolean

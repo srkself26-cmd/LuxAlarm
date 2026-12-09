@@ -38,6 +38,10 @@ interface AlarmDao {
 
     @Query("SELECT * FROM alarms WHERE isActive = 1") suspend fun getActiveAlarms(): List<AlarmItem>
 
+    @Query("SELECT * FROM alarms ORDER BY id ASC") suspend fun getAllAlarmsSnapshot(): List<AlarmItem>
+
+    @Query("DELETE FROM alarms") suspend fun deleteAllAlarms()
+
     @Query("SELECT id FROM alarms") suspend fun getAllAlarmIds(): List<Int>
 
     @Query("UPDATE alarms SET isActive = 0 WHERE id IN (:ids) AND repeatDays = ''")

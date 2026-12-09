@@ -1,0 +1,11 @@
+[package]
+name = "luxalarm_core"
+version = "0.1.0"
+edition = "2021"
+description = "Core wake-up scoring, streak calculation, and scheduling math for Lux Alarm (Android JNI)"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "0.21"
