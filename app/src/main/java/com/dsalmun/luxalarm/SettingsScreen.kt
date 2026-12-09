@@ -94,9 +94,16 @@ fun rememberLightSensorState(): State<Float> {
 fun SettingsScreen(
     onBackClick: () -> Unit,
     settingsManager: SettingsManager = AppContainer.settingsManager,
-    partnerSharingManager: PartnerSharingManager = AppContainer.partnerSharingManager,
+    partnerSharingManager: PartnerSharingManager? = null,
     currentLightLevel: () -> Float = rememberLightSensorState().let { state -> { state.value } },
 ) {
+    val context = LocalContext.current
+    val activePartnerManager =
+        remember(partnerSharingManager, context) {
+            partnerSharingManager
+                ?: AppContainer.getPartnerSharingManagerOrNull()
+                ?: PartnerSharingManager(context)
+        }
     val requiredLuxLevel by settingsManager.requiredLuxLevel.collectAsState()
     val monitorDurationMinutes by settingsManager.monitorDurationMinutes.collectAsState()
     val retriggerDarkMinutes by settingsManager.retriggerDarkMinutes.collectAsState()
@@ -104,7 +111,7 @@ fun SettingsScreen(
     val fadeInSeconds by settingsManager.fadeInSeconds.collectAsState()
     val ringingTheme by settingsManager.ringingTheme.collectAsState()
     val appThemeMode by settingsManager.appThemeMode.collectAsState()
-    val partnerConfig by partnerSharingManager.config.collectAsState()
+    val partnerConfig by activePartnerManager.config.collectAsState()
     var sliderValue by remember(requiredLuxLevel) { mutableFloatStateOf(requiredLuxLevel) }
 
     SettingsScreenContent(
@@ -131,9 +138,9 @@ fun SettingsScreen(
         appThemeMode = appThemeMode,
         onAppThemeModeChange = { settingsManager.setAppThemeMode(it) },
         partnerConfig = partnerConfig,
-        onPartnerConfigChange = { partnerSharingManager.updateConfig(it) },
-        onGeneratePairingKey = { partnerSharingManager.generateServerlessChannel() },
-        onRevokePartnerSharing = { partnerSharingManager.revokePartnerSharing() },
+        onPartnerConfigChange = { activePartnerManager.updateConfig(it) },
+        onGeneratePairingKey = { activePartnerManager.generateServerlessChannel() },
+        onRevokePartnerSharing = { activePartnerManager.revokePartnerSharing() },
     )
 }
 

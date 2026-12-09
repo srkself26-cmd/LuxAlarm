@@ -33,6 +33,9 @@ class AppContainer : Application() {
         lateinit var settingsManager: SettingsManager
         lateinit var partnerSharingManager: PartnerSharingManager
 
+        fun getPartnerSharingManagerOrNull(): PartnerSharingManager? =
+            if (::partnerSharingManager.isInitialized) partnerSharingManager else null
+
         /** Backs the receivers' `goAsync()` work and the alarm list's ringtone-title lookups. */
         var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
             @VisibleForTesting set
