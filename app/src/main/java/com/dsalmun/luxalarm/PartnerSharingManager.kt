@@ -30,8 +30,12 @@ import org.json.JSONObject
 
 data class PartnerSharingConfig(
     val pushEnabled: Boolean = false,
+    val receiverEnabled: Boolean = false,
     val relayUrl: String = "",
     val pairingKeyBase64: String = "",
+    val myPublicKeyBase64: String = "",
+    val myPrivateKeyBase64: String = "",
+    val peerPublicKeyBase64: String = "",
     val alertOnWake: Boolean = true,
     val alertOnRelapse: Boolean = true,
     val alertOnManual: Boolean = true,
@@ -54,8 +58,12 @@ class PartnerSharingManager(context: Context) {
     private fun loadConfig(): PartnerSharingConfig =
         PartnerSharingConfig(
             pushEnabled = prefs.getBoolean(KEY_PUSH_ENABLED, false),
+            receiverEnabled = prefs.getBoolean(KEY_RECEIVER_ENABLED, false),
             relayUrl = prefs.getString(KEY_RELAY_URL, "").orEmpty(),
             pairingKeyBase64 = prefs.getString(KEY_PAIRING_KEY, "").orEmpty(),
+            myPublicKeyBase64 = prefs.getString(KEY_MY_PUBLIC_KEY, "").orEmpty(),
+            myPrivateKeyBase64 = prefs.getString(KEY_MY_PRIVATE_KEY, "").orEmpty(),
+            peerPublicKeyBase64 = prefs.getString(KEY_PEER_PUBLIC_KEY, "").orEmpty(),
             alertOnWake = prefs.getBoolean(KEY_ALERT_ON_WAKE, true),
             alertOnRelapse = prefs.getBoolean(KEY_ALERT_ON_RELAPSE, true),
             alertOnManual = prefs.getBoolean(KEY_ALERT_ON_MANUAL, true),
@@ -65,8 +73,12 @@ class PartnerSharingManager(context: Context) {
     fun updateConfig(updated: PartnerSharingConfig) {
         prefs.edit {
             putBoolean(KEY_PUSH_ENABLED, updated.pushEnabled)
+            putBoolean(KEY_RECEIVER_ENABLED, updated.receiverEnabled)
             putString(KEY_RELAY_URL, updated.relayUrl.trim())
             putString(KEY_PAIRING_KEY, updated.pairingKeyBase64.trim())
+            putString(KEY_MY_PUBLIC_KEY, updated.myPublicKeyBase64.trim())
+            putString(KEY_MY_PRIVATE_KEY, updated.myPrivateKeyBase64.trim())
+            putString(KEY_PEER_PUBLIC_KEY, updated.peerPublicKeyBase64.trim())
             putBoolean(KEY_ALERT_ON_WAKE, updated.alertOnWake)
             putBoolean(KEY_ALERT_ON_RELAPSE, updated.alertOnRelapse)
             putBoolean(KEY_ALERT_ON_MANUAL, updated.alertOnManual)
@@ -75,18 +87,52 @@ class PartnerSharingManager(context: Context) {
         _config.value = updated
     }
 
-    /** Generates both a private ntfy.sh channel URL and a 256-bit AES-GCM pairing key. */
+    /** Generates both a private ntfy.sh channel URL, an ECDH keypair, and a fallback AES key. */
     fun generateServerlessChannel(): PartnerSharingConfig {
         val topic = EncryptedAlertCrypto.generateSecureTopicId()
         val key = EncryptedAlertCrypto.generatePairingKeyBase64()
+        val ec = EncryptedAlertCrypto.generateEcKeyPair()
         val updated =
             _config.value.copy(
                 pushEnabled = true,
                 relayUrl = "https://ntfy.sh/$topic",
                 pairingKeyBase64 = key,
+                myPublicKeyBase64 = ec.publicKeyBase64,
+                myPrivateKeyBase64 = ec.privateKeyBase64,
             )
         updateConfig(updated)
         return updated
+    }
+
+    /** Completes ECDH pairing using [peerPublicKeyBase64] and derives the shared AES-256-GCM key. */
+    fun completeEcdhPairing(peerPublicKeyBase64: String): Boolean {
+        return try {
+            val current = _config.value
+            val ec =
+                if (current.myPrivateKeyBase64.isBlank()) EncryptedAlertCrypto.generateEcKeyPair()
+                else
+                    EncryptedAlertCrypto.EcKeyPairBase64(
+                        current.myPublicKeyBase64,
+                        current.myPrivateKeyBase64,
+                    )
+            val sharedAes =
+                EncryptedAlertCrypto.deriveSharedAesKeyBase64(
+                    ec.privateKeyBase64,
+                    peerPublicKeyBase64,
+                )
+            updateConfig(
+                current.copy(
+                    myPublicKeyBase64 = ec.publicKeyBase64,
+                    myPrivateKeyBase64 = ec.privateKeyBase64,
+                    peerPublicKeyBase64 = peerPublicKeyBase64.trim(),
+                    pairingKeyBase64 = sharedAes,
+                ),
+            )
+            true
+        } catch (e: Exception) {
+            Log.w("PartnerSharing", "ECDH pairing failed", e)
+            false
+        }
     }
 
     fun revokePartnerSharing() {
@@ -173,8 +219,12 @@ class PartnerSharingManager(context: Context) {
     companion object {
         private const val PREFS_NAME = "lux_alarm_partner_sharing"
         private const val KEY_PUSH_ENABLED = "push_enabled"
+        private const val KEY_RECEIVER_ENABLED = "receiver_enabled"
         private const val KEY_RELAY_URL = "relay_url"
         private const val KEY_PAIRING_KEY = "pairing_key"
+        private const val KEY_MY_PUBLIC_KEY = "my_public_key"
+        private const val KEY_MY_PRIVATE_KEY = "my_private_key"
+        private const val KEY_PEER_PUBLIC_KEY = "peer_public_key"
         private const val KEY_ALERT_ON_WAKE = "alert_on_wake"
         private const val KEY_ALERT_ON_RELAPSE = "alert_on_relapse"
         private const val KEY_ALERT_ON_MANUAL = "alert_on_manual"

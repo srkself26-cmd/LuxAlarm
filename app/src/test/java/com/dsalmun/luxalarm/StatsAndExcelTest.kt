@@ -138,4 +138,20 @@ class StatsAndExcelTest {
         val decrypted = EncryptedAlertCrypto.decryptPayload(ciphertext, key)
         assertEquals(plaintext, decrypted)
     }
+
+    @Test
+    fun ecdhKeyExchange_derivesIdenticalSharedSecretOnBothSides() {
+        val alice = EncryptedAlertCrypto.generateEcKeyPair()
+        val bob = EncryptedAlertCrypto.generateEcKeyPair()
+
+        val aliceShared =
+            EncryptedAlertCrypto.deriveSharedAesKeyBase64(alice.privateKeyBase64, bob.publicKeyBase64)
+        val bobShared =
+            EncryptedAlertCrypto.deriveSharedAesKeyBase64(bob.privateKeyBase64, alice.publicKeyBase64)
+        assertEquals(aliceShared, bobShared)
+
+        val msg = """{"event":"DARK_RELAPSE","lux":5,"streakDays":2}"""
+        val encrypted = EncryptedAlertCrypto.encryptPayload(msg, aliceShared)
+        assertEquals(msg, EncryptedAlertCrypto.decryptPayload(encrypted, bobShared))
+    }
 }

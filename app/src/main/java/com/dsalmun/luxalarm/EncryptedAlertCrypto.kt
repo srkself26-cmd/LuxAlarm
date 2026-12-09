@@ -17,21 +17,57 @@
 package com.dsalmun.luxalarm
 
 import java.nio.ByteBuffer
+import java.security.KeyFactory
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 import javax.crypto.Cipher
+import javax.crypto.KeyAgreement
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
 /**
- * Provides AES-256-GCM end-to-end encryption for accountability partner push payloads
- * using a shared 256-bit pairing key, plus high-entropy channel ID generation for
- * serverless internet relays (e.g. ntfy.sh).
+ * Provides:
+ * - ECDH (secp256r1) keypair generation & shared-secret derivation
+ * - AES-256-GCM end-to-end encryption/decryption for partner push payloads
+ * - High-entropy channel ID generation for serverless internet relays (e.g. ntfy.sh)
  */
 object EncryptedAlertCrypto {
     private const val GCM_IV_LENGTH = 12
     private const val GCM_TAG_BITS = 128
     private val secureRandom = SecureRandom()
+
+    data class EcKeyPairBase64(val publicKeyBase64: String, val privateKeyBase64: String)
+
+    fun generateEcKeyPair(): EcKeyPairBase64 {
+        val kpg = KeyPairGenerator.getInstance("EC")
+        kpg.initialize(ECGenParameterSpec("secp256r1"), secureRandom)
+        val pair = kpg.generateKeyPair()
+        val enc = Base64.getEncoder()
+        return EcKeyPairBase64(
+            publicKeyBase64 = enc.encodeToString(pair.public.encoded),
+            privateKeyBase64 = enc.encodeToString(pair.private.encoded),
+        )
+    }
+
+    /** Derives a 256-bit AES key (Base64) from our private key and the partner's public key. */
+    fun deriveSharedAesKeyBase64(privateKeyBase64: String, peerPublicKeyBase64: String): String {
+        val dec = Base64.getDecoder()
+        val kf = KeyFactory.getInstance("EC")
+        val privKey = kf.generatePrivate(PKCS8EncodedKeySpec(dec.decode(privateKeyBase64.trim())))
+        val pubKey = kf.generatePublic(X509EncodedKeySpec(dec.decode(peerPublicKeyBase64.trim())))
+
+        val agreement = KeyAgreement.getInstance("ECDH")
+        agreement.init(privKey)
+        agreement.doPhase(pubKey, true)
+        val rawSecret = agreement.generateSecret()
+        val aesKey = MessageDigest.getInstance("SHA-256").digest(rawSecret)
+        return Base64.getEncoder().encodeToString(aesKey)
+    }
 
     fun generatePairingKeyBase64(): String {
         val key = ByteArray(32)

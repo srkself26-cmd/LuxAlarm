@@ -451,9 +451,43 @@ internal fun PartnerSharingSetting(
                 )
             }
 
-            if (config.pushEnabled) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Partner Receiver Mode", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Listen for partner's encrypted alerts and show notifications.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                Switch(
+                    checked = config.receiverEnabled,
+                    onCheckedChange = { enabled ->
+                        onConfigChange(config.copy(receiverEnabled = enabled))
+                        val svcIntent =
+                            android.content.Intent(
+                                context,
+                                PartnerAlertReceiverService::class.java,
+                            )
+                        if (enabled) {
+                            androidx.core.content.ContextCompat.startForegroundService(
+                                context,
+                                svcIntent,
+                            )
+                        } else {
+                            context.stopService(svcIntent)
+                        }
+                    },
+                )
+            }
+
+            if (config.pushEnabled || config.receiverEnabled) {
                 Button(onClick = onGeneratePairingKey, modifier = Modifier.fillMaxWidth()) {
-                    Text("Generate Secure ntfy.sh Channel & Key")
+                    Text("Generate Secure ntfy.sh Channel & ECDH Key")
                 }
                 OutlinedTextField(
                     value = config.relayUrl,
@@ -463,9 +497,44 @@ internal fun PartnerSharingSetting(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
+                    value = config.myPublicKeyBase64,
+                    onValueChange = {},
+                    readOnly = true,
+                    label = { Text("My ECDH Public Key (share with partner)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                var peerKeyInput by remember(config.peerPublicKeyBase64) {
+                    mutableStateOf(config.peerPublicKeyBase64)
+                }
+                OutlinedTextField(
+                    value = peerKeyInput,
+                    onValueChange = { peerKeyInput = it },
+                    label = { Text("Partner ECDH Public Key (optional)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (peerKeyInput.isNotBlank() && peerKeyInput != config.peerPublicKeyBase64) {
+                    OutlinedButton(
+                        onClick = {
+                            val ok = AppContainer.partnerSharingManager.completeEcdhPairing(peerKeyInput)
+                            android.widget.Toast.makeText(
+                                    context,
+                                    if (ok) "ECDH shared secret derived!"
+                                    else "Invalid partner public key",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                )
+                                .show()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Derive ECDH Shared Key")
+                    }
+                }
+                OutlinedTextField(
                     value = config.pairingKeyBase64,
                     onValueChange = { onConfigChange(config.copy(pairingKeyBase64 = it)) },
-                    label = { Text("Shared 256-bit Pairing Key (Base64)") },
+                    label = { Text("Shared 256-bit AES Key (Base64)") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
