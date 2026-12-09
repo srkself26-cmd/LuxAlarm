@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -35,6 +36,31 @@ android {
     // AGP overwrites the `jacoco { }` tool version with this one, so both must agree.
     testCoverage { jacocoVersion = libs.versions.jacoco.get() }
 
+    val keystorePropsFile = rootProject.file("keystore.properties")
+    val keystoreProps = Properties().apply {
+        if (keystorePropsFile.exists()) {
+            keystorePropsFile.inputStream().use { load(it) }
+        }
+    }
+
+    signingConfigs {
+        val storePath =
+            keystoreProps.getProperty("storeFile") ?: System.getenv("LUX_KEYSTORE_PATH")
+        if (!storePath.isNullOrBlank() && file(storePath).exists()) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword =
+                    keystoreProps.getProperty("storePassword")
+                        ?: System.getenv("LUX_KEYSTORE_PASSWORD")
+                keyAlias =
+                    keystoreProps.getProperty("keyAlias") ?: System.getenv("LUX_KEY_ALIAS")
+                keyPassword =
+                    keystoreProps.getProperty("keyPassword")
+                        ?: System.getenv("LUX_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         debug {
             enableUnitTestCoverage = true
@@ -42,6 +68,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",

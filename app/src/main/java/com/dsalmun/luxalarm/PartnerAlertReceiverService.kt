@@ -60,7 +60,7 @@ class PartnerAlertReceiverService : Service() {
             startForeground(
                 FOREGROUND_ID,
                 notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED,
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC,
             )
         } else {
             startForeground(FOREGROUND_ID, notification)

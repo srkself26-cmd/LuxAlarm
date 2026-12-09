@@ -294,6 +294,7 @@ fun SettingsScreenContent(
                     partnerSharingManager = partnerSharingManager,
                 )
             }
+            AboutAndPrivacyCard()
         }
     }
 }
@@ -1250,6 +1251,72 @@ internal fun BackupRestoreSetting(
             },
             dismissButton = {
                 TextButton(onClick = { pendingRestoreBytes = null }) { Text("Cancel") }
+            },
+        )
+    }
+}
+
+@Composable
+internal fun AboutAndPrivacyCard() {
+    var showPrivacyDialog by remember { mutableStateOf(false) }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(
+                    text = "Privacy & Permissions",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = "Offline-first · No ads · E2E encrypted sharing",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                )
+            }
+            OutlinedButton(onClick = { showPrivacyDialog = true }) {
+                Text("Privacy Policy")
+            }
+        }
+    }
+
+    if (showPrivacyDialog) {
+        AlertDialog(
+            onDismissRequest = { showPrivacyDialog = false },
+            title = { Text("Lux Alarm Privacy Policy") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "• All alarms, settings, and wake-up analytics are stored locally on your device.",
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        "• Ambient light readings are processed locally and never sent to any ad or analytics server.",
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        "• Camera permission is used only for scanning partner pairing QR codes.",
+                        fontSize = 13.sp,
+                    )
+                    Text(
+                        "• Partner alerts are encrypted locally with AES-256-GCM before leaving your device.",
+                        fontSize = 13.sp,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showPrivacyDialog = false }) { Text("Close") }
             },
         )
     }

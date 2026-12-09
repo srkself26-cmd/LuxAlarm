@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="sharedpref" path="lux_alarm_partner_sharing.xml" />
     </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="lux_alarm_partner_sharing.xml" />
+    </device-transfer>
 </data-extraction-rules>
