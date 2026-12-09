@@ -17,6 +17,7 @@
 package com.dsalmun.luxalarm.testing
 
 import com.dsalmun.luxalarm.data.AlarmItem
+import com.dsalmun.luxalarm.data.AlarmStatEvent
 import com.dsalmun.luxalarm.data.IAlarmRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,6 +25,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 /** In-memory [IAlarmRepository]. [setShouldSucceed] drives every permission-gated call at once. */
 class FakeAlarmRepository : IAlarmRepository {
     private val alarmsFlow = MutableStateFlow<List<AlarmItem>>(emptyList())
+    private val statsFlow = MutableStateFlow<List<AlarmStatEvent>>(emptyList())
     private var shouldSucceed = true
     private var isRinging = false
 
@@ -122,6 +124,26 @@ class FakeAlarmRepository : IAlarmRepository {
         setAlarmVibrationCallCount++
         lastVibrationAlarmId = alarmId
         lastVibrationEnabled = enabled
+    }
+
+    override suspend fun setAlarmLabels(alarmId: Int, label: String, repeatLabel: String) {
+        alarmsFlow.value =
+            alarmsFlow.value.map {
+                if (it.id == alarmId) it.copy(label = label.trim(), repeatLabel = repeatLabel.trim())
+                else it
+            }
+    }
+
+    override fun getAllStats(): Flow<List<AlarmStatEvent>> = statsFlow
+
+    override suspend fun getAllStatsSnapshot(): List<AlarmStatEvent> = statsFlow.value
+
+    override suspend fun recordAlarmStat(event: AlarmStatEvent) {
+        statsFlow.value = listOf(event) + statsFlow.value
+    }
+
+    override suspend fun clearAllStats() {
+        statsFlow.value = emptyList()
     }
 
     override suspend fun skipAlarms(ids: List<Int>, dismissedTriggerMillis: Long): Boolean {

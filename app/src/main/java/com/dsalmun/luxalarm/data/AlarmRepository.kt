@@ -29,8 +29,11 @@ import com.dsalmun.luxalarm.UpcomingAlarmNotifier
 import com.dsalmun.luxalarm.UpcomingAlarmReceiver
 import kotlinx.coroutines.flow.Flow
 
-class AlarmRepository(private val alarmDao: AlarmDao, private val context: Context) :
-    IAlarmRepository {
+class AlarmRepository(
+    private val alarmDao: AlarmDao,
+    private val context: Context,
+    private val alarmStatDao: AlarmStatDao = AlarmDatabase.getDatabase(context).alarmStatDao(),
+) : IAlarmRepository {
     private companion object {
         const val NEXT_ALARM_REQUEST_CODE = 0
         const val UPCOMING_SHOW_REQUEST_CODE = 1
@@ -158,6 +161,26 @@ class AlarmRepository(private val alarmDao: AlarmDao, private val context: Conte
         scheduleNextAlarm()
     }
 
+    override suspend fun setAlarmLabels(alarmId: Int, label: String, repeatLabel: String) {
+        val alarm = alarmDao.getAlarmById(alarmId) ?: return
+        val updatedAlarm = alarm.copy(label = label.trim(), repeatLabel = repeatLabel.trim())
+        alarmDao.update(updatedAlarm)
+        scheduleNextAlarm()
+    }
+
+    override fun getAllStats(): Flow<List<AlarmStatEvent>> = alarmStatDao.getAllStats()
+
+    override suspend fun getAllStatsSnapshot(): List<AlarmStatEvent> =
+        alarmStatDao.getAllStatsSnapshot()
+
+    override suspend fun recordAlarmStat(event: AlarmStatEvent) {
+        alarmStatDao.insert(event)
+    }
+
+    override suspend fun clearAllStats() {
+        alarmStatDao.clearAll()
+    }
+
     override suspend fun scheduleNextAlarm(): Boolean {
         val activeAlarms = alarmDao.getActiveAlarms()
 
@@ -194,12 +217,28 @@ class AlarmRepository(private val alarmDao: AlarmDao, private val context: Conte
         val nextAlarm = nextAlarms.first().first
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
+        val isRepeating = nextAlarm.repeatDays.isNotEmpty()
+        val primaryLabel =
+            if (isRepeating && nextAlarm.repeatLabel.isNotBlank()) {
+                nextAlarm.repeatLabel
+            } else {
+                nextAlarm.label
+            }
+        val secondaryLabel =
+            if (isRepeating && nextAlarm.repeatLabel.isNotBlank() && nextAlarm.label.isNotBlank()) {
+                nextAlarm.label
+            } else {
+                ""
+            }
         val intent =
             Intent(context, AlarmReceiver::class.java).apply {
                 putIntegerArrayListExtra("alarm_ids", ArrayList(alarmIds))
                 putExtra("ringtone_uri", nextAlarm.ringtoneUri)
                 putExtra("volume", nextAlarm.volume)
                 putExtra("vibration_enabled", nextAlarm.vibrationEnabled)
+                putExtra("alarm_label", primaryLabel)
+                putExtra("alarm_sub_label", secondaryLabel)
+                putExtra("is_repeating", isRepeating)
             }
         val pendingIntent =
             PendingIntent.getBroadcast(

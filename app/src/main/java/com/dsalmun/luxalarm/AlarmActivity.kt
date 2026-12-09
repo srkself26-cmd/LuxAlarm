@@ -59,6 +59,8 @@ import java.util.*
 class AlarmActivity : ComponentActivity(), SensorEventListener {
 
     private var alarmId: Int = -1
+    private var alarmLabel by mutableStateOf("")
+    private var alarmSubLabel by mutableStateOf("")
     private lateinit var sensorManager: SensorManager
     private var lightSensor: Sensor? = null
     private var currentLightLevel by mutableFloatStateOf(0f)
@@ -83,6 +85,12 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
         )
 
         alarmId = intent.getIntExtra("alarm_id", -1)
+        alarmLabel =
+            intent.getStringExtra("alarm_label")?.takeIf { it.isNotBlank() }
+                ?: AlarmService.activeRingingLabel
+        alarmSubLabel =
+            intent.getStringExtra("alarm_sub_label")?.takeIf { it.isNotBlank() }
+                ?: AlarmService.activeRingingSubLabel
         requiredLightLevel = AppContainer.settingsManager.getRequiredLuxLevel()
         setupScreenWake()
         setupLightSensor()
@@ -93,6 +101,8 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
                     currentLightLevel = { currentLightLevel },
                     requiredLightLevel = requiredLightLevel,
                     now = now,
+                    alarmLabel = alarmLabel,
+                    alarmSubLabel = alarmSubLabel,
                     onStopAlarm = { stopAlarm() },
                 )
             }
@@ -105,6 +115,12 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
         super.onNewIntent(intent)
         setIntent(intent)
         alarmId = intent.getIntExtra("alarm_id", alarmId)
+        alarmLabel =
+            intent.getStringExtra("alarm_label")?.takeIf { it.isNotBlank() }
+                ?: AlarmService.activeRingingLabel
+        alarmSubLabel =
+            intent.getStringExtra("alarm_sub_label")?.takeIf { it.isNotBlank() }
+                ?: AlarmService.activeRingingSubLabel
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
@@ -230,6 +246,8 @@ fun AlarmRingingScreen(
     requiredLightLevel: Float,
     onStopAlarm: () -> Unit,
     now: Date = remember { Date() },
+    alarmLabel: String = "",
+    alarmSubLabel: String = "",
 ) {
     val isButtonEnabled by
         remember(currentLightLevel, requiredLightLevel) {
@@ -248,9 +266,42 @@ fun AlarmRingingScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             TimeDisplay(now, compact)
+            if (alarmLabel.isNotBlank() || alarmSubLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(if (compact) 12.dp else 24.dp))
+                AlarmLabelDisplay(alarmLabel, alarmSubLabel, compact)
+            }
             Spacer(modifier = Modifier.height(if (compact) 16.dp else 48.dp))
             LightSensorIndicator(currentLightLevel, requiredLightLevel, isButtonEnabled, compact)
             AlarmControlButton(isButtonEnabled, onStopAlarm)
+        }
+    }
+}
+
+@Composable
+private fun AlarmLabelDisplay(alarmLabel: String, alarmSubLabel: String, compact: Boolean) {
+    Column(
+        modifier = Modifier.fillMaxWidth(0.88f),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        if (alarmLabel.isNotBlank()) {
+            Text(
+                text = alarmLabel,
+                fontSize = if (compact) 26.sp else 34.sp,
+                fontWeight = FontWeight.Bold,
+                lineHeight = if (compact) 32.sp else 40.sp,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+            )
+        }
+        if (alarmSubLabel.isNotBlank()) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = alarmSubLabel,
+                fontSize = if (compact) 16.sp else 20.sp,
+                fontWeight = FontWeight.Medium,
+                color = Color.White.copy(alpha = 0.85f),
+                textAlign = TextAlign.Center,
+            )
         }
     }
 }

@@ -52,7 +52,10 @@ import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.app.NotificationCompat
 import androidx.core.net.toUri
+import com.dsalmun.luxalarm.data.AlarmStatEvent
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 class AlarmService : Service(), SensorEventListener {
     private var mediaPlayer: MediaPlayer? = null
@@ -70,6 +73,16 @@ class AlarmService : Service(), SensorEventListener {
     private var activeRingtoneUri: String? = null
     private var activeVolume = 1f
     private var activeVibrationEnabled = true
+    private var activeLabel = ""
+    private var activeSubLabel = ""
+    private var activeIsRepeating = false
+
+    private var sessionStartedAtMillis = 0L
+    private var firstSilencedAtMillis: Long? = null
+    private var firstSilenceLux = 0f
+    private var firstDismissalMethod: String? = null
+    private var retriggerCount = 0
+    private var lastKnownLux = 0f
 
     private var sensorManager: SensorManager? = null
     private var lightSensor: Sensor? = null
@@ -119,6 +132,14 @@ class AlarmService : Service(), SensorEventListener {
         @Volatile
         var isSilenced = false
             @VisibleForTesting internal set
+
+        @Volatile
+        var activeRingingLabel: String = ""
+            @VisibleForTesting internal set
+
+        @Volatile
+        var activeRingingSubLabel: String = ""
+            @VisibleForTesting internal set
     }
 
     /** Started, never bound: the alarm outlives any client, so there is nothing to bind to. */
@@ -136,7 +157,18 @@ class AlarmService : Service(), SensorEventListener {
                 val ringtoneUri = intent?.getStringExtra("ringtone_uri")
                 val volume = intent?.getFloatExtra("volume", 1f) ?: 1f
                 val vibrationEnabled = intent?.getBooleanExtra("vibration_enabled", true) ?: true
-                startAlarm(alarmId, ringtoneUri, volume, vibrationEnabled)
+                val alarmLabel = intent?.getStringExtra("alarm_label").orEmpty()
+                val alarmSubLabel = intent?.getStringExtra("alarm_sub_label").orEmpty()
+                val isRepeating = intent?.getBooleanExtra("is_repeating", false) ?: false
+                startAlarm(
+                    alarmId,
+                    ringtoneUri,
+                    volume,
+                    vibrationEnabled,
+                    alarmLabel,
+                    alarmSubLabel,
+                    isRepeating,
+                )
                 START_STICKY
             }
         }
@@ -147,6 +179,9 @@ class AlarmService : Service(), SensorEventListener {
         ringtoneUri: String?,
         volume: Float,
         vibrationEnabled: Boolean,
+        alarmLabel: String = "",
+        alarmSubLabel: String = "",
+        isRepeating: Boolean = false,
     ) {
         alarmStopped = false
         isRunning = true
@@ -160,6 +195,18 @@ class AlarmService : Service(), SensorEventListener {
         activeRingtoneUri = ringtoneUri
         activeVolume = volume
         activeVibrationEnabled = vibrationEnabled
+        activeLabel = alarmLabel
+        activeSubLabel = alarmSubLabel
+        activeIsRepeating = isRepeating
+        activeRingingLabel = alarmLabel
+        activeRingingSubLabel = alarmSubLabel
+
+        sessionStartedAtMillis = System.currentTimeMillis()
+        firstSilencedAtMillis = null
+        firstSilenceLux = 0f
+        firstDismissalMethod = null
+        retriggerCount = 0
+        lastKnownLux = 0f
 
         val audioAttrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
 
@@ -380,15 +427,16 @@ class AlarmService : Service(), SensorEventListener {
         releaseMonitoringWakeLock()
     }
 
-    private fun acquireMonitoringWakeLock() {
+    private fun acquireMonitoringWakeLock(monitorMinutes: Int) {
         if (monitoringWakeLock?.isHeld == true) return
         val powerManager = getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
+        val timeoutMs = (monitorMinutes + 5L) * 60_000L
         monitoringWakeLock =
             powerManager
                 .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "LuxAlarm:monitoring")
                 .apply {
                     setReferenceCounted(false)
-                    acquire(MONITORING_WAKE_LOCK_TIMEOUT_MS)
+                    acquire(timeoutMs)
                 }
     }
 
@@ -399,8 +447,9 @@ class AlarmService : Service(), SensorEventListener {
 
     override fun onSensorChanged(event: SensorEvent) {
         if (event.sensor.type != Sensor.TYPE_LIGHT || alarmStopped) return
+        lastKnownLux = event.values[0]
         val requiredLux = AppContainer.settingsManager.getRequiredLuxLevel()
-        evaluateLightLevel(event.values[0], requiredLux)
+        evaluateLightLevel(lastKnownLux, requiredLux)
     }
 
     override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {}
@@ -428,7 +477,9 @@ class AlarmService : Service(), SensorEventListener {
             if (lux < requiredLux) {
                 if (!retriggerScheduled) {
                     retriggerScheduled = true
-                    monitoringHandler.postDelayed(retriggerRunnable, RETRIGGER_DARK_MS)
+                    val retriggerDelayMs =
+                        AppContainer.settingsManager.getRetriggerDarkMinutes() * 60_000L
+                    monitoringHandler.postDelayed(retriggerRunnable, retriggerDelayMs)
                 }
             } else if (retriggerScheduled) {
                 monitoringHandler.removeCallbacks(retriggerRunnable)
@@ -438,24 +489,37 @@ class AlarmService : Service(), SensorEventListener {
     }
 
     private fun onAutoSilenceTriggered() {
+        if (firstSilencedAtMillis == null) {
+            firstSilencedAtMillis = System.currentTimeMillis()
+            firstSilenceLux = lastKnownLux
+            firstDismissalMethod = AlarmStatEvent.METHOD_AUTO_LIGHT
+        }
+        val monitorMinutes = AppContainer.settingsManager.getMonitorDurationMinutes()
+        if (monitorMinutes <= 0) {
+            sendBroadcast(Intent(ACTION_ALARM_SILENCED).setPackage(packageName))
+            stopAlarm()
+            return
+        }
+
         isSilenced = true
         silenceAlarmSignals()
         if (!monitoringStarted) {
             monitoringStarted = true
-            acquireMonitoringWakeLock()
-            monitoringHandler.postDelayed(monitoringEndRunnable, MONITORING_DURATION_MS)
+            acquireMonitoringWakeLock(monitorMinutes)
+            monitoringHandler.postDelayed(monitoringEndRunnable, monitorMinutes * 60_000L)
         }
         val notificationManager =
             getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(
             ALARM_NOTIFICATION_ID,
-            buildMonitoringNotification(activeAlarmId),
+            buildMonitoringNotification(activeAlarmId, monitorMinutes),
         )
         sendBroadcast(Intent(ACTION_ALARM_SILENCED).setPackage(packageName))
     }
 
     private fun onRetriggerTriggered() {
         isSilenced = false
+        retriggerCount++
         val audioAttrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build()
         independently("play the ringtone", onFailure = AlarmStartWakeLock::release) {
             startRingtone(activeRingtoneUri, activeVolume, audioAttrs)
@@ -471,6 +535,8 @@ class AlarmService : Service(), SensorEventListener {
                 Intent(this, AlarmActivity::class.java).apply {
                     flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                     putExtra("alarm_id", activeAlarmId)
+                    putExtra("alarm_label", activeLabel)
+                    putExtra("alarm_sub_label", activeSubLabel)
                 }
             startActivity(activityIntent, alarmActivityOptions())
         } catch (e: Exception) {
@@ -504,6 +570,10 @@ class AlarmService : Service(), SensorEventListener {
         if (alarmStopped) return
         alarmStopped = true
         isRunning = false
+        activeRingingLabel = ""
+        activeRingingSubLabel = ""
+
+        recordSessionStats()
 
         stopLightSensorMonitoring()
         silenceAlarmSignals()
@@ -512,6 +582,47 @@ class AlarmService : Service(), SensorEventListener {
 
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf(latestStartId)
+    }
+
+    private fun recordSessionStats() {
+        if (sessionStartedAtMillis <= 0L) return
+        val endedAt = System.currentTimeMillis()
+        val silencedAt = firstSilencedAtMillis ?: endedAt
+        val reactionSeconds = ((silencedAt - sessionStartedAtMillis) / 1000L).toInt().coerceAtLeast(0)
+        val method = firstDismissalMethod ?: AlarmStatEvent.METHOD_MANUAL
+        val lux = if (firstDismissalMethod != null) firstSilenceLux else lastKnownLux
+        val monitorMinutes = AppContainer.settingsManager.getMonitorDurationMinutes()
+        val event =
+            AlarmStatEvent(
+                alarmId = activeAlarmId,
+                alarmLabel = activeLabel.ifBlank { activeSubLabel },
+                isRepeating = activeIsRepeating,
+                startedAtMillis = sessionStartedAtMillis,
+                silencedAtMillis = firstSilencedAtMillis,
+                endedAtMillis = endedAt,
+                reactionSeconds = reactionSeconds,
+                dismissalMethod = method,
+                luxAtSilence = lux,
+                retriggerCount = retriggerCount,
+                monitorDurationMinutes = monitorMinutes,
+            )
+        sessionStartedAtMillis = 0L
+        CoroutineScope(AppContainer.ioDispatcher).launch {
+            try {
+                AppContainer.repository.recordAlarmStat(event)
+                LuxAlarmStatsWidgetProvider.updateAllWidgets(applicationContext)
+                val summary =
+                    StatsCalculator.summarize(AppContainer.repository.getAllStatsSnapshot())
+                AppContainer.partnerSharingManager.sendEncryptedPartnerAlert(
+                    eventType = if (retriggerCount > 0) "WAKE_WITH_RELAPSE" else "WAKE_CONFIRMED",
+                    alarmLabel = event.alarmLabel.ifBlank { "Alarm #$activeAlarmId" },
+                    lux = lux,
+                    streakDays = summary.currentStreakDays,
+                )
+            } catch (e: Exception) {
+                Log.w("AlarmService", "Failed to record alarm statistics", e)
+            }
+        }
     }
 
     private fun createNotificationChannel() {
@@ -553,6 +664,8 @@ class AlarmService : Service(), SensorEventListener {
             Intent(this, AlarmActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
                 putExtra("alarm_id", alarmId)
+                putExtra("alarm_label", activeLabel)
+                putExtra("alarm_sub_label", activeSubLabel)
             }
         val fullScreenPendingIntent =
             PendingIntent.getActivity(
@@ -576,7 +689,7 @@ class AlarmService : Service(), SensorEventListener {
             .build()
     }
 
-    private fun buildMonitoringNotification(alarmId: Int): Notification {
+    private fun buildMonitoringNotification(alarmId: Int, monitorMinutes: Int): Notification {
         val stopIntent =
             Intent(this, AlarmService::class.java).apply {
                 action = ACTION_STOP_ALARM
@@ -593,7 +706,7 @@ class AlarmService : Service(), SensorEventListener {
         return NotificationCompat.Builder(this, ALARM_CHANNEL_ID)
             .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
             .setContentTitle("Alarm Silenced")
-            .setContentText("Monitoring ambient light for 30 minutes")
+            .setContentText("Monitoring ambient light for $monitorMinutes minutes")
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)

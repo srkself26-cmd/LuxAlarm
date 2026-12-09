@@ -34,15 +34,21 @@ fun LuxAlarmApp(
     // Saveable, not remembered: MainActivity declares no configChanges, so a rotation recreates it
     // and would otherwise kick the user out of settings.
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var showStatistics by rememberSaveable { mutableStateOf(false) }
 
-    BackHandler(enabled = showSettings) { showSettings = false }
-    if (showSettings) {
-        SettingsScreen(onBackClick = { showSettings = false })
-    } else {
-        AlarmScreen(
-            onSettingsClick = { showSettings = true },
-            permissionIssues = permissionIssues,
-            onFixPermission = onFixPermission,
-        )
+    BackHandler(enabled = showSettings || showStatistics) {
+        showSettings = false
+        showStatistics = false
+    }
+    when {
+        showSettings -> SettingsScreen(onBackClick = { showSettings = false })
+        showStatistics -> StatisticsScreen(onBackClick = { showStatistics = false })
+        else ->
+            AlarmScreen(
+                onSettingsClick = { showSettings = true },
+                onStatisticsClick = { showStatistics = true },
+                permissionIssues = permissionIssues,
+                onFixPermission = onFixPermission,
+            )
     }
 }

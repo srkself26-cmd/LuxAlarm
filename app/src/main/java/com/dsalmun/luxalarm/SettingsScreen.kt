@@ -22,6 +22,8 @@ import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -87,9 +89,13 @@ fun rememberLightSensorState(): State<Float> {
 fun SettingsScreen(
     onBackClick: () -> Unit,
     settingsManager: SettingsManager = AppContainer.settingsManager,
+    partnerSharingManager: PartnerSharingManager = AppContainer.partnerSharingManager,
     currentLightLevel: () -> Float = rememberLightSensorState().let { state -> { state.value } },
 ) {
     val requiredLuxLevel by settingsManager.requiredLuxLevel.collectAsState()
+    val monitorDurationMinutes by settingsManager.monitorDurationMinutes.collectAsState()
+    val retriggerDarkMinutes by settingsManager.retriggerDarkMinutes.collectAsState()
+    val partnerConfig by partnerSharingManager.config.collectAsState()
     var sliderValue by remember(requiredLuxLevel) { mutableFloatStateOf(requiredLuxLevel) }
 
     SettingsScreenContent(
@@ -98,6 +104,19 @@ fun SettingsScreen(
         onBackClick = onBackClick,
         onLuxLevelChange = { sliderValue = it },
         onLuxLevelChangeFinished = { settingsManager.setRequiredLuxLevel(sliderValue) },
+        monitorDurationMinutes = monitorDurationMinutes,
+        retriggerDarkMinutes = retriggerDarkMinutes,
+        onMonitorEnabledChange = { enabled ->
+            settingsManager.setMonitorDurationMinutes(
+                if (enabled) SettingsManager.DEFAULT_MONITOR_DURATION_MINUTES else 0,
+            )
+        },
+        onMonitorDurationChange = { settingsManager.setMonitorDurationMinutes(it) },
+        onRetriggerDarkMinutesChange = { settingsManager.setRetriggerDarkMinutes(it) },
+        partnerConfig = partnerConfig,
+        onPartnerConfigChange = { partnerSharingManager.updateConfig(it) },
+        onGeneratePairingKey = { partnerSharingManager.generateNewPairingKey() },
+        onRevokePartnerSharing = { partnerSharingManager.revokePartnerSharing() },
     )
 }
 
@@ -110,6 +129,15 @@ fun SettingsScreenContent(
     onBackClick: () -> Unit,
     onLuxLevelChange: (Float) -> Unit,
     onLuxLevelChangeFinished: () -> Unit,
+    monitorDurationMinutes: Int = SettingsManager.DEFAULT_MONITOR_DURATION_MINUTES,
+    retriggerDarkMinutes: Int = SettingsManager.DEFAULT_RETRIGGER_DARK_MINUTES,
+    onMonitorEnabledChange: (Boolean) -> Unit = {},
+    onMonitorDurationChange: (Int) -> Unit = {},
+    onRetriggerDarkMinutesChange: (Int) -> Unit = {},
+    partnerConfig: PartnerSharingConfig = PartnerSharingConfig(),
+    onPartnerConfigChange: (PartnerSharingConfig) -> Unit = {},
+    onGeneratePairingKey: () -> Unit = {},
+    onRevokePartnerSharing: () -> Unit = {},
 ) {
     Scaffold(
         modifier = Modifier.fillMaxSize(),
@@ -133,14 +161,31 @@ fun SettingsScreenContent(
         },
     ) { innerPadding ->
         Column(
-            modifier = Modifier.padding(innerPadding).fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.Top,
+            modifier =
+                Modifier.padding(innerPadding)
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             LuxLevelSetting(
                 currentValue = requiredLuxLevel,
                 currentLightLevel = currentLightLevel,
                 onValueChange = onLuxLevelChange,
                 onValueChangeFinished = onLuxLevelChangeFinished,
+            )
+            PostAlarmMonitoringSetting(
+                monitorDurationMinutes = monitorDurationMinutes,
+                retriggerDarkMinutes = retriggerDarkMinutes,
+                onMonitorEnabledChange = onMonitorEnabledChange,
+                onMonitorDurationChange = onMonitorDurationChange,
+                onRetriggerDarkMinutesChange = onRetriggerDarkMinutesChange,
+            )
+            PartnerSharingSetting(
+                config = partnerConfig,
+                onConfigChange = onPartnerConfigChange,
+                onGeneratePairingKey = onGeneratePairingKey,
+                onRevokeAll = onRevokePartnerSharing,
             )
         }
     }
@@ -252,6 +297,222 @@ internal fun LuxLevelSetting(
                 modifier = Modifier.fillMaxWidth(),
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
             )
+        }
+    }
+}
+
+@Composable
+internal fun PostAlarmMonitoringSetting(
+    monitorDurationMinutes: Int,
+    retriggerDarkMinutes: Int,
+    onMonitorEnabledChange: (Boolean) -> Unit,
+    onMonitorDurationChange: (Int) -> Unit,
+    onRetriggerDarkMinutesChange: (Int) -> Unit,
+) {
+    val isEnabled = monitorDurationMinutes > 0
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        text = "Monitor Light After Alarm Off",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text =
+                            "Keep checking ambient light after the alarm turns off and ring again if it gets dark.",
+                        fontSize = 14.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                Switch(checked = isEnabled, onCheckedChange = onMonitorEnabledChange)
+            }
+
+            if (isEnabled) {
+                Spacer(modifier = Modifier.height(16.dp))
+                MinuteStepperRow(
+                    label = "Monitoring Duration",
+                    valueMinutes = monitorDurationMinutes,
+                    minMinutes = SettingsManager.MIN_MONITOR_DURATION_MINUTES,
+                    maxMinutes = SettingsManager.MAX_MONITOR_DURATION_MINUTES,
+                    stepMinutes = 5,
+                    onValueChange = onMonitorDurationChange,
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+                MinuteStepperRow(
+                    label = "Re-alarm Darkness Delay",
+                    valueMinutes = retriggerDarkMinutes,
+                    minMinutes = SettingsManager.MIN_RETRIGGER_DARK_MINUTES,
+                    maxMinutes = SettingsManager.MAX_RETRIGGER_DARK_MINUTES,
+                    stepMinutes = 1,
+                    onValueChange = onRetriggerDarkMinutesChange,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MinuteStepperRow(
+    label: String,
+    valueMinutes: Int,
+    minMinutes: Int,
+    maxMinutes: Int,
+    stepMinutes: Int,
+    onValueChange: (Int) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+                onClick = { onValueChange((valueMinutes - stepMinutes).coerceAtLeast(minMinutes)) },
+                enabled = valueMinutes > minMinutes,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("-")
+            }
+            Text(
+                text = "$valueMinutes min",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = 12.dp),
+            )
+            OutlinedButton(
+                onClick = { onValueChange((valueMinutes + stepMinutes).coerceAtMost(maxMinutes)) },
+                enabled = valueMinutes < maxMinutes,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("+")
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PartnerSharingSetting(
+    config: PartnerSharingConfig,
+    onConfigChange: (PartnerSharingConfig) -> Unit,
+    onGeneratePairingKey: () -> Unit,
+    onRevokeAll: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+    ) {
+        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text(
+                text = "Partner & Encrypted Sharing",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            // Option 1: E2E Encrypted Partner Push Alerts
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Encrypted Partner Push Alerts", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Send AES-256-GCM encrypted wake/relapse alerts to a relay URL.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                Switch(
+                    checked = config.pushEnabled,
+                    onCheckedChange = { onConfigChange(config.copy(pushEnabled = it)) },
+                )
+            }
+
+            if (config.pushEnabled) {
+                OutlinedTextField(
+                    value = config.relayUrl,
+                    onValueChange = { onConfigChange(config.copy(relayUrl = it)) },
+                    label = { Text("HTTPS Relay / Webhook URL") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = config.pairingKeyBase64,
+                    onValueChange = { onConfigChange(config.copy(pairingKeyBase64 = it)) },
+                    label = { Text("Shared 256-bit Pairing Key (Base64)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedButton(onClick = onGeneratePairingKey, modifier = Modifier.fillMaxWidth()) {
+                    Text("Generate New Pairing Key")
+                }
+            }
+
+            HorizontalDivider()
+
+            // Option 2: Encrypted Email Reports
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text("Encrypted Email Reports", fontWeight = FontWeight.SemiBold)
+                    Text(
+                        "Password-encrypt Excel (.xlsx.enc) reports before emailing.",
+                        fontSize = 12.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                    )
+                }
+                Switch(
+                    checked = config.emailEnabled,
+                    onCheckedChange = { onConfigChange(config.copy(emailEnabled = it)) },
+                )
+            }
+
+            if (config.emailEnabled) {
+                OutlinedTextField(
+                    value = config.recipientEmail,
+                    onValueChange = { onConfigChange(config.copy(recipientEmail = it)) },
+                    label = { Text("Partner Email Address") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = config.emailPassword,
+                    onValueChange = { onConfigChange(config.copy(emailPassword = it)) },
+                    label = { Text("Encryption Password") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
+            if (config.pushEnabled || config.emailEnabled) {
+                TextButton(onClick = onRevokeAll, modifier = Modifier.align(Alignment.End)) {
+                    Text("Revoke All Sharing", color = MaterialTheme.colorScheme.error)
+                }
+            }
         }
     }
 }

@@ -30,6 +30,9 @@ class AlarmReceiver : BroadcastReceiver() {
         val ringtoneUri = intent?.getStringExtra("ringtone_uri")
         val volume = intent?.getFloatExtra("volume", 1f) ?: 1f
         val vibrationEnabled = intent?.getBooleanExtra("vibration_enabled", true) ?: true
+        val alarmLabel = intent?.getStringExtra("alarm_label").orEmpty()
+        val alarmSubLabel = intent?.getStringExtra("alarm_sub_label").orEmpty()
+        val isRepeating = intent?.getBooleanExtra("is_repeating", false) ?: false
 
         if (AppContainer.repository.setRingingAlarm()) {
             // Before handing over: the broadcast's own wake lock ends when this returns.
@@ -40,6 +43,9 @@ class AlarmReceiver : BroadcastReceiver() {
                     putExtra("ringtone_uri", ringtoneUri)
                     putExtra("volume", volume)
                     putExtra("vibration_enabled", vibrationEnabled)
+                    putExtra("alarm_label", alarmLabel)
+                    putExtra("alarm_sub_label", alarmSubLabel)
+                    putExtra("is_repeating", isRepeating)
                 }
             ContextCompat.startForegroundService(context, serviceIntent)
         }

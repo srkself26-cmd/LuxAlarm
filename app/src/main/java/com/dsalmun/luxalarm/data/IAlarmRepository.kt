@@ -37,6 +37,16 @@ interface IAlarmRepository {
 
     suspend fun setAlarmVibration(alarmId: Int, enabled: Boolean)
 
+    suspend fun setAlarmLabels(alarmId: Int, label: String, repeatLabel: String)
+
+    fun getAllStats(): Flow<List<AlarmStatEvent>>
+
+    suspend fun getAllStatsSnapshot(): List<AlarmStatEvent>
+
+    suspend fun recordAlarmStat(event: AlarmStatEvent)
+
+    suspend fun clearAllStats()
+
     suspend fun skipAlarms(ids: List<Int>, dismissedTriggerMillis: Long): Boolean
 
     suspend fun cancelSkip(alarmId: Int): Boolean

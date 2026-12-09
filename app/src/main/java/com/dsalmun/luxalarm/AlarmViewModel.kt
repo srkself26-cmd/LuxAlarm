@@ -125,6 +125,10 @@ class AlarmViewModel(private val repository: IAlarmRepository) : ViewModel() {
         viewModelScope.launch { repository.setAlarmVibration(alarmId, enabled) }
     }
 
+    fun setAlarmLabels(alarmId: Int, label: String, repeatLabel: String) {
+        viewModelScope.launch { repository.setAlarmLabels(alarmId, label, repeatLabel) }
+    }
+
     /** Backs the inline "Dismiss" on a card inside the upcoming window. */
     fun skipNext(alarm: AlarmItem) {
         val dismissed =

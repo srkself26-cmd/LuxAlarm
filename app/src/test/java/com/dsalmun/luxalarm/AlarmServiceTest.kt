@@ -762,6 +762,48 @@ class AlarmServiceTest {
         assertTrue(shadowOf(service).isStoppedBySelf)
     }
 
+    @Test
+    fun whenMonitoringDisabled_autoSilenceStopsServiceImmediately() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        appContainer.settingsManager.setMonitorDurationMinutes(0)
+        val service = start()
+
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+
+        assertFalse(AlarmService.isRunning)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun customMonitoringAndRetriggerSettings_areRespected() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        appContainer.settingsManager.setMonitorDurationMinutes(10)
+        appContainer.settingsManager.setRetriggerDarkMinutes(4)
+        val service = start()
+
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+        assertTrue(AlarmService.isSilenced)
+
+        // 3 minutes of darkness should NOT retrigger when configured delay is 4 minutes.
+        sendLightReading(sensor, 10f)
+        advanceBy(3 * 60_000L)
+        assertTrue(AlarmService.isSilenced)
+
+        // 1 more minute (total 4 minutes) retriggers.
+        advanceBy(60_000L)
+        assertFalse(AlarmService.isSilenced)
+        assertEquals(2, createdPlayers.size)
+
+        // Advancing remaining 6 minutes reaches the 10-minute configured monitoring duration.
+        advanceBy(6 * 60_000L)
+        assertFalse(AlarmService.isRunning)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
     private fun addLightSensor(): Sensor {
         val shadowSensor = ShadowSensor.newInstance(Sensor.TYPE_LIGHT)
         shadowOf(sensorManager).addSensor(shadowSensor)

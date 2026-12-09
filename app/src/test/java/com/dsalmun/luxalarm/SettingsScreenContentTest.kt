@@ -111,7 +111,32 @@ class SettingsScreenContentTest {
         assertEquals(1, finished, "Releasing the slider is what persists the value")
     }
 
-    private fun setContent(currentLightLevel: Float = 0f, requiredLuxLevel: Float = 50f) {
+    @Test
+    fun showsMonitoringSettingsCard_withConfiguredDurations() {
+        setContent(monitorDurationMinutes = 20, retriggerDarkMinutes = 4)
+
+        composeRule.onNodeWithText("Monitor Light After Alarm Off").assertIsDisplayed()
+        composeRule.onNodeWithText("Monitoring Duration").assertIsDisplayed()
+        composeRule.onNodeWithText("20 min").assertIsDisplayed()
+        composeRule.onNodeWithText("Re-alarm Darkness Delay").assertIsDisplayed()
+        composeRule.onNodeWithText("4 min").assertIsDisplayed()
+    }
+
+    @Test
+    fun whenMonitoringDisabled_hidesDurationSteppers() {
+        setContent(monitorDurationMinutes = 0)
+
+        composeRule.onNodeWithText("Monitor Light After Alarm Off").assertIsDisplayed()
+        composeRule.onNodeWithText("Monitoring Duration").assertDoesNotExist()
+        composeRule.onNodeWithText("Re-alarm Darkness Delay").assertDoesNotExist()
+    }
+
+    private fun setContent(
+        currentLightLevel: Float = 0f,
+        requiredLuxLevel: Float = 50f,
+        monitorDurationMinutes: Int = SettingsManager.DEFAULT_MONITOR_DURATION_MINUTES,
+        retriggerDarkMinutes: Int = SettingsManager.DEFAULT_RETRIGGER_DARK_MINUTES,
+    ) {
         composeRule.setContent {
             // dynamicColor defaults to true and would read the host's system palette.
             LuxAlarmTheme(dynamicColor = false) {
@@ -121,6 +146,8 @@ class SettingsScreenContentTest {
                     onBackClick = { backClicks++ },
                     onLuxLevelChange = { changes += it },
                     onLuxLevelChangeFinished = { finished++ },
+                    monitorDurationMinutes = monitorDurationMinutes,
+                    retriggerDarkMinutes = retriggerDarkMinutes,
                 )
             }
         }

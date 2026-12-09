@@ -31,6 +31,7 @@ class AppContainer : Application() {
         lateinit var database: AlarmDatabase
         lateinit var repository: IAlarmRepository
         lateinit var settingsManager: SettingsManager
+        lateinit var partnerSharingManager: PartnerSharingManager
 
         /** Backs the receivers' `goAsync()` work and the alarm list's ringtone-title lookups. */
         var ioDispatcher: CoroutineDispatcher = Dispatchers.IO
@@ -42,6 +43,7 @@ class AppContainer : Application() {
         database = AlarmDatabase.getDatabase(this)
         repository = AlarmRepository(database.alarmDao(), this)
         settingsManager = SettingsManager(this)
+        partnerSharingManager = PartnerSharingManager(this)
         CoroutineScope(Dispatchers.IO).launch { repository.cancelV1Alarms() }
     }
 }

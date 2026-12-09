@@ -75,6 +75,7 @@ import kotlinx.coroutines.withContext
 @Composable
 fun AlarmScreen(
     onSettingsClick: () -> Unit = {},
+    onStatisticsClick: () -> Unit = {},
     alarmViewModel: AlarmViewModel = viewModel(factory = AlarmViewModelFactory()),
     ringtoneNameFor: @Composable (String?) -> String = { uri -> rememberRingtoneDisplayName(uri) },
     permissionIssues: List<PermissionIssue> = emptyList(),
@@ -87,6 +88,7 @@ fun AlarmScreen(
     var expandedAlarmId by rememberSaveable { mutableStateOf<Int?>(null) }
     var alarmIdForRingtonePicker by rememberSaveable { mutableStateOf<Int?>(null) }
     var alarmIdToDelete by rememberSaveable { mutableStateOf<Int?>(null) }
+    var alarmIdToEditLabels by rememberSaveable { mutableStateOf<Int?>(null) }
 
     val ringtonePickerLauncher =
         rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -134,6 +136,7 @@ fun AlarmScreen(
         permissionIssues = permissionIssues,
         onFixPermission = onFixPermission,
         onSettingsClick = onSettingsClick,
+        onStatisticsClick = onStatisticsClick,
         onAddClick = {
             editingAlarmId = null
             showTimePickerDialog = true
@@ -156,6 +159,7 @@ fun AlarmScreen(
             alarmViewModel.setAlarmVibration(alarm.id, enabled)
         },
         onDeleteClick = { alarm -> alarmIdToDelete = alarm.id },
+        onLabelsClick = { alarm -> alarmIdToEditLabels = alarm.id },
         onRingtoneClick = { alarm ->
             if (alarmIdForRingtonePicker == null) {
                 alarmIdForRingtonePicker = alarm.id
@@ -213,6 +217,19 @@ fun AlarmScreen(
                 onDismiss = { alarmIdToDelete = null },
             )
         }
+
+    alarmIdToEditLabels
+        ?.let { id -> alarmStates.find { it.alarm.id == id }?.alarm }
+        ?.let { alarm ->
+            AlarmLabelsDialog(
+                alarm = alarm,
+                onSave = { label, repeatLabel ->
+                    alarmViewModel.setAlarmLabels(alarm.id, label, repeatLabel)
+                    alarmIdToEditLabels = null
+                },
+                onDismiss = { alarmIdToEditLabels = null },
+            )
+        }
 }
 
 private fun ringtonePickerIntent(alarm: AlarmItem): Intent {
@@ -246,6 +263,8 @@ fun AlarmScreenContent(
     onVibrationToggle: (AlarmItem, Boolean) -> Unit,
     onDeleteClick: (AlarmItem) -> Unit,
     onRingtoneClick: (AlarmItem) -> Unit,
+    onStatisticsClick: () -> Unit = {},
+    onLabelsClick: (AlarmItem) -> Unit = {},
     permissionIssues: List<PermissionIssue> = emptyList(),
     onFixPermission: (PermissionIssue) -> Unit = {},
 ) {
@@ -263,6 +282,7 @@ fun AlarmScreenContent(
             TopAppBar(
                 title = { Text("Lux Alarm") },
                 actions = {
+                    TextButton(onClick = onStatisticsClick) { Text("Stats") }
                     IconButton(onClick = onSettingsClick) {
                         Icon(
                             painter = painterResource(R.drawable.settings_24px),
@@ -331,11 +351,54 @@ fun AlarmScreenContent(
                         onVolumeChange = { newVolume -> onVolumeChange(alarm, newVolume) },
                         onVibrationToggle = { enabled -> onVibrationToggle(alarm, enabled) },
                         onRingtoneClick = { onRingtoneClick(alarm) },
+                        onLabelsClick = { onLabelsClick(alarm) },
                     )
                 }
             }
         }
     }
+}
+
+@Composable
+fun AlarmLabelsDialog(
+    alarm: AlarmItem,
+    onSave: (label: String, repeatLabel: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var label by remember(alarm.id) { mutableStateOf(alarm.label) }
+    var repeatLabel by remember(alarm.id) { mutableStateOf(alarm.repeatLabel) }
+    val isRepeating = alarm.repeatDays.isNotEmpty()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Alarm Ringing Text") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text("Ringing text (shown large)") },
+                    placeholder = { Text("e.g. Wake up & turn on lights!") },
+                    singleLine = false,
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (isRepeating) {
+                    OutlinedTextField(
+                        value = repeatLabel,
+                        onValueChange = { repeatLabel = it },
+                        label = { Text("Repeating alarm text (optional)") },
+                        placeholder = { Text("e.g. Daily morning routine") },
+                        singleLine = false,
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { onSave(label, repeatLabel) }) { Text("Save") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }
 
 @Composable
@@ -378,6 +441,7 @@ fun AlarmRow(
     onRingtoneClick: () -> Unit,
     onVolumeChange: (Float) -> Unit,
     onVibrationToggle: (Boolean) -> Unit,
+    onLabelsClick: () -> Unit = {},
 ) {
     val alarm = state.alarm
     Card(modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)) {
@@ -421,6 +485,21 @@ fun AlarmRow(
                         )
                     }
                 }
+            }
+            val displayLabel =
+                if (alarm.repeatDays.isNotEmpty() && alarm.repeatLabel.isNotBlank()) {
+                    alarm.repeatLabel
+                } else {
+                    alarm.label
+                }
+            if (displayLabel.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = displayLabel,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
             }
             Spacer(modifier = Modifier.height(8.dp))
             // Status and action share one row, so the card keeps its height as the ticker flips.
@@ -524,6 +603,17 @@ fun AlarmRow(
                         checked = alarm.vibrationEnabled,
                         onCheckedChange = { onVibrationToggle(it) },
                         modifier = Modifier.semantics { contentDescription = "Vibration enabled" },
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                OutlinedButton(onClick = onLabelsClick, modifier = Modifier.fillMaxWidth()) {
+                    val hasAny = alarm.label.isNotBlank() || alarm.repeatLabel.isNotBlank()
+                    Text(
+                        text =
+                            if (hasAny) "Edit Ringing Text"
+                            else if (alarm.repeatDays.isNotEmpty())
+                                "Add Ringing / Repeating Text"
+                            else "Add Ringing Text",
                     )
                 }
                 Spacer(modifier = Modifier.height(12.dp))

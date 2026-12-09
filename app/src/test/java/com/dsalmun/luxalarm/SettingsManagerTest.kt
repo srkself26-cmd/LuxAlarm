@@ -138,4 +138,42 @@ class SettingsManagerTest {
         manager.setRequiredLuxLevel(5_000f)
         assertEquals(5_000f, manager.getRequiredLuxLevel(), "Above MAX_LUX_LEVEL is stored as-is")
     }
+
+    @Test
+    fun monitoringSettings_returnDefaultsAndPersistUpdates() {
+        val manager = SettingsManager(context)
+
+        assertEquals(
+            SettingsManager.DEFAULT_MONITOR_DURATION_MINUTES,
+            manager.getMonitorDurationMinutes(),
+        )
+        assertEquals(
+            SettingsManager.DEFAULT_RETRIGGER_DARK_MINUTES,
+            manager.getRetriggerDarkMinutes(),
+        )
+
+        manager.setMonitorDurationMinutes(45)
+        manager.setRetriggerDarkMinutes(5)
+
+        val fresh = SettingsManager(context)
+        assertEquals(45, fresh.getMonitorDurationMinutes())
+        assertEquals(45, fresh.monitorDurationMinutes.value)
+        assertEquals(5, fresh.getRetriggerDarkMinutes())
+        assertEquals(5, fresh.retriggerDarkMinutes.value)
+    }
+
+    @Test
+    fun monitoringSettings_clampOutOfRangeValues() {
+        val manager = SettingsManager(context)
+
+        manager.setMonitorDurationMinutes(-10)
+        assertEquals(0, manager.getMonitorDurationMinutes())
+        manager.setMonitorDurationMinutes(120)
+        assertEquals(SettingsManager.MAX_MONITOR_DURATION_MINUTES, manager.getMonitorDurationMinutes())
+
+        manager.setRetriggerDarkMinutes(0)
+        assertEquals(SettingsManager.MIN_RETRIGGER_DARK_MINUTES, manager.getRetriggerDarkMinutes())
+        manager.setRetriggerDarkMinutes(99)
+        assertEquals(SettingsManager.MAX_RETRIGGER_DARK_MINUTES, manager.getRetriggerDarkMinutes())
+    }
 }

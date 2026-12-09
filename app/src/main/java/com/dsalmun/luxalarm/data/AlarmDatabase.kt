@@ -24,10 +24,12 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [AlarmItem::class], version = 5, exportSchema = true)
+@Database(entities = [AlarmItem::class, AlarmStatEvent::class], version = 6, exportSchema = true)
 @TypeConverters(Converters::class)
 abstract class AlarmDatabase : RoomDatabase() {
     abstract fun alarmDao(): AlarmDao
+
+    abstract fun alarmStatDao(): AlarmStatDao
 
     companion object {
         @Volatile private var Instance: AlarmDatabase? = null
@@ -93,11 +95,44 @@ abstract class AlarmDatabase : RoomDatabase() {
                 }
             }
 
+        internal val MIGRATION_5_6 =
+            object : Migration(5, 6) {
+                override fun migrate(db: SupportSQLiteDatabase) {
+                    db.execSQL("ALTER TABLE alarms ADD COLUMN label TEXT NOT NULL DEFAULT ''")
+                    db.execSQL("ALTER TABLE alarms ADD COLUMN repeatLabel TEXT NOT NULL DEFAULT ''")
+                    db.execSQL(
+                        """
+                        CREATE TABLE IF NOT EXISTS `alarm_stats` (
+                            `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                            `alarmId` INTEGER NOT NULL,
+                            `alarmLabel` TEXT NOT NULL,
+                            `isRepeating` INTEGER NOT NULL,
+                            `startedAtMillis` INTEGER NOT NULL,
+                            `silencedAtMillis` INTEGER,
+                            `endedAtMillis` INTEGER NOT NULL,
+                            `reactionSeconds` INTEGER NOT NULL,
+                            `dismissalMethod` TEXT NOT NULL,
+                            `luxAtSilence` REAL NOT NULL,
+                            `retriggerCount` INTEGER NOT NULL,
+                            `monitorDurationMinutes` INTEGER NOT NULL
+                        )
+                        """
+                            .trimIndent(),
+                    )
+                }
+            }
+
         fun getDatabase(context: Context): AlarmDatabase {
             return Instance
                 ?: synchronized(this) {
                     Room.databaseBuilder(context, AlarmDatabase::class.java, "alarm_database")
-                        .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                        .addMigrations(
+                            MIGRATION_1_2,
+                            MIGRATION_2_3,
+                            MIGRATION_3_4,
+                            MIGRATION_4_5,
+                            MIGRATION_5_6,
+                        )
                         .build()
                         .also { Instance = it }
                 }
