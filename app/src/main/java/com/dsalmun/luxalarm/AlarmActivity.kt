@@ -125,6 +125,13 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
             }
         }
 
+    private val alarmSilencedReceiver =
+        object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                finish()
+            }
+        }
+
     override fun onStart() {
         super.onStart()
         now = Date()
@@ -140,9 +147,16 @@ class AlarmActivity : ComponentActivity(), SensorEventListener {
             filter,
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
+        ContextCompat.registerReceiver(
+            this,
+            alarmSilencedReceiver,
+            IntentFilter(AlarmService.ACTION_ALARM_SILENCED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     override fun onStop() {
+        unregisterReceiver(alarmSilencedReceiver)
         unregisterReceiver(clockReceiver)
         super.onStop()
     }

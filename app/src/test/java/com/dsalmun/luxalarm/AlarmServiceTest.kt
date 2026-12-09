@@ -21,6 +21,8 @@ import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaPlayer
@@ -56,6 +58,8 @@ import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowAudioManager
 import org.robolectric.shadows.ShadowMediaPlayer
+import org.robolectric.shadows.SensorEventBuilder
+import org.robolectric.shadows.ShadowSensor
 import org.robolectric.shadows.util.DataSource
 
 /** Above all the teardown: a ringing alarm that cannot be stopped is this app's worst failure. */
@@ -95,6 +99,9 @@ class AlarmServiceTest {
 
     private val audioManager
         get() = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private val sensorManager
+        get() = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
 
     @Before
     fun setup() {
@@ -627,6 +634,148 @@ class AlarmServiceTest {
 
     private fun setDeviceAlarmVolume(volume: Int) {
         audioManager.setStreamVolume(AudioManager.STREAM_ALARM, volume, 0)
+    }
+
+    @Test
+    fun lightAboveThresholdForThreeSeconds_silencesAlarmAndMonitors() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        val service = start()
+
+        assertTrue(createdPlayers.single().isPlaying)
+        assertTrue(shadowOf(vibrator).isVibrating)
+
+        sendLightReading(sensor, 100f)
+        advanceBy(2_900L)
+        assertFalse(AlarmService.isSilenced)
+        assertTrue(createdPlayers.single().isPlaying)
+
+        advanceBy(200L)
+        assertTrue(AlarmService.isSilenced)
+        assertTrue(AlarmService.isRunning)
+        assertFalse(shadowOf(vibrator).isVibrating)
+        assertFalse(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun briefLightBelowThreeSeconds_doesNotSilenceAlarm() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        start()
+
+        sendLightReading(sensor, 100f)
+        advanceBy(2_000L)
+        sendLightReading(sensor, 10f)
+        advanceBy(5_000L)
+
+        assertFalse(AlarmService.isSilenced)
+        assertTrue(createdPlayers.single().isPlaying)
+    }
+
+    @Test
+    fun darknessOverTwoMinutesDuringMonitoring_retriggersAlarm() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        start()
+
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+        assertTrue(AlarmService.isSilenced)
+
+        sendLightReading(sensor, 10f)
+        advanceBy(AlarmService.RETRIGGER_DARK_MS - 1_000L)
+        assertTrue(AlarmService.isSilenced)
+        assertEquals(1, createdPlayers.size)
+
+        advanceBy(1_000L)
+        assertFalse(AlarmService.isSilenced)
+        assertEquals(2, createdPlayers.size)
+        assertTrue(createdPlayers.last().isPlaying)
+        assertTrue(shadowOf(vibrator).isVibrating)
+    }
+
+    @Test
+    fun briefDarknessUnderTwoMinutes_doesNotRetriggerAlarm() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        start()
+
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+        assertTrue(AlarmService.isSilenced)
+
+        sendLightReading(sensor, 10f)
+        advanceBy(60_000L)
+        sendLightReading(sensor, 100f)
+        advanceBy(120_000L)
+
+        assertTrue(AlarmService.isSilenced)
+        assertEquals(1, createdPlayers.size)
+    }
+
+    @Test
+    fun monitoringLoop_endsAndStopsServiceAfterThirtyMinutes() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        val service = start()
+
+        // First cycle: bright 3s -> silenced, starting the 30-minute window.
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+        assertTrue(AlarmService.isSilenced)
+
+        // Dark 2m -> retriggered.
+        sendLightReading(sensor, 10f)
+        advanceBy(AlarmService.RETRIGGER_DARK_MS)
+        assertFalse(AlarmService.isSilenced)
+        assertEquals(2, createdPlayers.size)
+
+        // Bright 3s -> silenced again.
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+        assertTrue(AlarmService.isSilenced)
+
+        // Advance remaining time to reach 30 minutes from the first auto-silence.
+        val elapsedSinceFirstSilence =
+            AlarmService.RETRIGGER_DARK_MS + AlarmService.AUTO_SILENCE_BRIGHT_MS
+        advanceBy(AlarmService.MONITORING_DURATION_MS - elapsedSinceFirstSilence)
+
+        assertFalse(AlarmService.isRunning)
+        assertFalse(AlarmService.isSilenced)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test
+    fun manualStopDuringMonitoring_stopsServiceAndCancelsMonitoring() {
+        val sensor = addLightSensor()
+        appContainer.settingsManager.setRequiredLuxLevel(50f)
+        val service = start()
+
+        sendLightReading(sensor, 100f)
+        advanceBy(AlarmService.AUTO_SILENCE_BRIGHT_MS)
+        assertTrue(AlarmService.isSilenced)
+
+        stop()
+
+        assertFalse(AlarmService.isRunning)
+        assertFalse(AlarmService.isSilenced)
+        assertTrue(shadowOf(service).isStoppedBySelf)
+    }
+
+    private fun addLightSensor(): Sensor {
+        val shadowSensor = ShadowSensor.newInstance(Sensor.TYPE_LIGHT)
+        shadowOf(sensorManager).addSensor(shadowSensor)
+        return sensorManager.getDefaultSensor(Sensor.TYPE_LIGHT)!!
+    }
+
+    private fun sendLightReading(sensor: Sensor, lux: Float) {
+        val event =
+            SensorEventBuilder.newBuilder()
+                .setSensor(sensor)
+                .setValues(floatArrayOf(lux))
+                .build()
+        shadowOf(sensorManager).sendSensorEventToListeners(event)
+        shadowOf(Looper.getMainLooper()).idle()
     }
 
     private fun start(

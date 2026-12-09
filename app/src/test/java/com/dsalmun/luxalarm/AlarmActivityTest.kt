@@ -237,6 +237,16 @@ class AlarmActivityTest {
         assertFalse(activity.isFinishing)
     }
 
+    @Test
+    fun whenAlarmSilencedBroadcastArrives_activityFinishes() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        context.sendBroadcast(Intent(AlarmService.ACTION_ALARM_SILENCED).setPackage(context.packageName))
+        shadowOf(Looper.getMainLooper()).idle()
+        composeRule.waitForIdle()
+
+        assertTrue(activity.isFinishing)
+    }
+
     private fun sendLightReading(lux: Float) = sendReading(Sensor.TYPE_LIGHT, lux)
 
     private fun sendReading(sensorType: Int, value: Float) {

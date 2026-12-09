@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
             showNextPrompt()
         }
         if (AppContainer.repository.isAlarmRinging()) {
-            if (AlarmService.isRunning) {
+            if (AlarmService.isRunning && !AlarmService.isSilenced) {
                 val intent =
                     Intent(this, AlarmActivity::class.java).apply {
                         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
