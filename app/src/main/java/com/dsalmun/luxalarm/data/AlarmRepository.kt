@@ -24,6 +24,7 @@ import android.os.Build
 import android.util.Log
 import androidx.core.content.edit
 import com.dsalmun.luxalarm.AlarmReceiver
+import com.dsalmun.luxalarm.LuxAlarmStatsWidgetProvider
 import com.dsalmun.luxalarm.MainActivity
 import com.dsalmun.luxalarm.UpcomingAlarmNotifier
 import com.dsalmun.luxalarm.UpcomingAlarmReceiver
@@ -281,6 +282,7 @@ class AlarmRepository(
         }
 
         scheduleUpcomingNotification(alarmIds, minTriggerTime, now)
+        runCatching { LuxAlarmStatsWidgetProvider.updateAllWidgets(context) }
         return true
     }
 

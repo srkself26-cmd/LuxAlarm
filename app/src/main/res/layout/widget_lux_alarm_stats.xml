@@ -4,43 +4,48 @@
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_stats_bg"
+    android:gravity="center_vertical"
     android:orientation="vertical"
-    android:padding="14dp">
+    android:padding="10dp">
 
     <TextView
         android:id="@+id/widget_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="LUX ALARM ANALYTICS"
+        android:text="LUX STATS"
         android:textColor="#FF94A3B8"
-        android:textSize="11sp"
+        android:textSize="9sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_score"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="2dp"
         android:text="Score: --/100"
         android:textColor="#FFFFFFFF"
-        android:textSize="20sp"
+        android:textSize="16sp"
         android:textStyle="bold" />
 
     <TextView
         android:id="@+id/widget_details"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="0 alarms · Avg --s · Streak 0d"
+        android:layout_marginTop="3dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="0 alarms · Avg --s · 0d"
         android:textColor="#FFE2E8F0"
-        android:textSize="12sp" />
+        android:textSize="11sp" />
 
     <TextView
         android:id="@+id/widget_sub"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="3dp"
-        android:text="Light Auto: 0% · Last: 0 lx"
+        android:layout_marginTop="2dp"
+        android:ellipsize="end"
+        android:maxLines="1"
+        android:text="Auto 0% · Last 0 lx"
         android:textColor="#FFA5B4FC"
-        android:textSize="11sp" />
+        android:textSize="10sp" />
 </LinearLayout>
